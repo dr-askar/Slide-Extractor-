@@ -65,7 +65,7 @@ fun panel(a:IntArray,aspect:Float):List<Float> {
        val r=cols.indexOfLast{it>h*.55}
        if(l<0||r-l<.47*W)continue
        val ratio=(r-l+1).toDouble()/W*H/h*aspect
-       if(ratio !in 1.05..2.35)continue
+       if(ratio !in 1.05..2.35 && !(ratio in 2.35..3.2 && top>H/5 && end<H*4/5 && r-l>W*.95))continue
        val area=(r-l+1)*h.toDouble()/N
        if(area>.968)continue
        var edges=0

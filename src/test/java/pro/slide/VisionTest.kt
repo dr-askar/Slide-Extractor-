@@ -58,7 +58,8 @@ class VisionTest {
  @Test fun screenshot(){
    val a=IntArray(N){i->if(i/W in 60..119)245 else 12}
    for(i in 65..85)a[i*W+146]=0
-   val q=panel(a,1f)
+   val q=panel(a,9f/16f)
+   assertEquals(q,panel(a,1f))
    assertEquals(60f/H,q[1],.015f)
    assertEquals(120f/H,q[5],.015f)
    assertEquals(full,panel(paper,1.77f))

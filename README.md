@@ -55,3 +55,5 @@ This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallbac
 ## Third-party components
 
 Tesseract4Android, Tesseract language data and PDFBox use Apache 2.0. The DejaVu font license and Apache license are included under src/main/assets. See the upstream projects for dependency notices.
+
+For a smaller ARM64-only package run `gradle -Pphone assembleDebug`. Use the default build for x86_64 emulator tests.

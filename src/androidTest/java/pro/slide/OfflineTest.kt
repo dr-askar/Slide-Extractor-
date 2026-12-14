@@ -66,4 +66,26 @@ class OfflineTest {
    assertTrue(s.summary.isNotBlank())
    db.clear(p.id);db.remove(p.id)
  }
+ @Test fun germanScreenshot(){
+    val c=InstrumentationRegistry.getInstrumentation().targetContext
+    val b=Bitmap.createBitmap(900,1600,Bitmap.Config.ARGB_8888)
+    val canvas=Canvas(b)
+    canvas.drawColor(Color.BLACK)
+    val pen=Paint(Paint.ANTI_ALIAS_FLAG)
+    pen.color=Color.WHITE
+    canvas.drawRect(0f,520f,900f,1026f,pen)
+    pen.color=Color.BLACK
+    pen.textSize=62f
+    canvas.drawText("Netzhaut und Makula",60f,720f,pen)
+    canvas.drawText("Visus 18",60f,850f,pen)
+    val file=File(c.cacheDir,"crop.png")
+    file.outputStream().use{b.compress(Bitmap.CompressFormat.PNG,100,it)}
+    b.recycle()
+    val db=Library.of(c)
+    val id=pictures(c,listOf(Uri.fromFile(file)),"deu+eng",db)
+    val s=db.last(id)!!
+    assertTrue(s.crop.quad()[1] in .29f.. .36f)
+    assertTrue(s.text,s.text.contains("Makula",true))
+    db.clear(id);db.remove(id);c.folder(id).deleteRecursively()
+ }
 }
