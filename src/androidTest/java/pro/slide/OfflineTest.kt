@@ -51,4 +51,19 @@ class OfflineTest {
    }
    db.clear(p.id);db.remove(p.id)
  }
+ @Test fun whisper(){
+   val inst=InstrumentationRegistry.getInstrumentation()
+   val c=inst.targetContext
+   val wav=File(c.cacheDir,"voice.wav")
+   inst.context.assets.open("voice.wav").use{input->wav.outputStream().use{input.copyTo(it)}}
+   val p=Project(uri=Uri.fromFile(wav).toString(),title="Voice",duration=6500,voice="en")
+   val db=Library.of(c)
+   db.save(p)
+   db.write(Slide(project=p.id,time=0,path="unused"))
+   speech(c,p,db,{true}){}
+   val s=db.last(p.id)!!
+   assertTrue(s.transcript,s.transcript.contains("night",true) || s.transcript.contains("yellow",true))
+   assertTrue(s.summary.isNotBlank())
+   db.clear(p.id);db.remove(p.id)
+ }
 }

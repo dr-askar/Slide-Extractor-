@@ -84,6 +84,32 @@ private fun Home(language:()->Unit){
  val permissionForCapture=rememberLauncherForActivityResult(RequestPermission()){ }
  var showLink by rememberSaveable{mutableStateOf(initial!=null)}
  var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
+ var ocrLang by rememberSaveable{mutableStateOf("eng+ara")}
+ var voice by rememberSaveable{mutableStateOf("off")}
+ var askPhotos by rememberSaveable{mutableStateOf(false)}
+ val photos=rememberLauncherForActivityResult(StartActivityForResult()){res->
+    val data=res.data
+    if(res.resultCode==Activity.RESULT_OK && data!=null){
+      val items=data.clipData
+      val uris=if(items==null)listOfNotNull(data.data) else (0 until items.itemCount).mapNotNull{items.getItemAt(it).uri}
+      if(uris.isNotEmpty())scope.launch{
+        importing=true
+        try{id=withContext(Dispatchers.IO){pictures(c,uris,ocrLang,db)}}
+        catch(e:Exception){c.message(e.message?:"Image unavailable")}
+        finally{importing=false}
+      }
+    }
+ }
+ if(askPhotos)AlertDialog(onDismissRequest={askPhotos=false},title={Text(t("Auto-crop screenshots","قصّ لقطات الشاشة تلقائياً"))},
+   text={ReadingLang(ocrLang){ocrLang=it}},
+   confirmButton={Button({
+      askPhotos=false
+      photos.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
+         type="image/*";addCategory(Intent.CATEGORY_OPENABLE)
+         putExtra(Intent.EXTRA_LOCAL_ONLY,true);putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+      })
+   }){Text(t("Choose images","اختيار الصور"))}},
+   dismissButton={TextButton({askPhotos=false}){Text(t("Cancel","إلغاء"))}})
  var speed by rememberSaveable{mutableFloatStateOf(1f)}
  var title by rememberSaveable{mutableStateOf("")}
  var paired by rememberSaveable{mutableStateOf("")}
@@ -92,7 +118,7 @@ private fun Home(language:()->Unit){
     val data=res.data
     if(res.resultCode==Activity.RESULT_OK && data!=null && yt!=null && active==null){
       val project=Project(uri=yt.url(),title=title.ifBlank{"YouTube · "+yt.id},
-         duration=0,state="Starting",speed=speed,source=yt.url())
+         duration=0,state="Starting",speed=speed,source=yt.url(),language=ocrLang,voice=voice)
       scope.launch{
          withContext(Dispatchers.IO){db.save(project)}
          id=project.id
@@ -102,6 +128,10 @@ private fun Home(language:()->Unit){
          }catch(e:Exception){c.message(e.message?:"Capture unavailable")}
       }
     }
+ }
+ val audioPermission=rememberLauncherForActivityResult(RequestPermission()){ok->
+    if(ok)projection.launch(c.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+    else {voice="off";c.message("Playback permission denied")}
  }
  val select=rememberLauncherForActivityResult(StartActivityForResult()){r->
    val u=r.data?.data
@@ -133,22 +163,27 @@ private fun Home(language:()->Unit){
      Row(Modifier.horizontalScroll(rememberScrollState())){
        listOf(1f,1.25f,1.5f,1.75f,2f).forEach{v->FilterChip(speed==v,{speed=v},{Text("$v×")})}
      }
-     Text(t("Only capture material you may use. Whole-screen sharing can save notifications and other apps. No audio. Stop using the system sharing indicator or notification. Protected video may be blank.",
-       "التقط فقط المحتوى المسموح لك باستخدامه. مشاركة الشاشة كاملة قد تحفظ الإشعارات والتطبيقات الأخرى. بدون صوت. أوقف المشاركة من مؤشر النظام أو الإشعار. الفيديو المحمي قد يظهر أسود."),
+     ReadingLang(ocrLang){ocrLang=it}
+     SpokenLang(voice){voice=it}
+     if(voice!="off")Text(t("Android requires audio permission. Only permitted YouTube app playback is captured, never the microphone. A private audio file stays until transcription or deletion. Tap Transcribe after stopping.",
+       "إذن الصوت مطلوب لأخذ الصوت المسموح من تطبيق يوتيوب فقط، دون الميكروفون. يُحفظ الصوت محلياً لحين التفريغ أو الحذف. اضغط تفريغ بعد إيقاف المشاركة."),style=MaterialTheme.typography.bodySmall)
+     Text(t("Only capture material you may use. Whole-screen sharing can save notifications and other apps. Stop using the system sharing indicator or notification. Protected video may be blank.",
+       "التقط فقط المحتوى المسموح لك باستخدامه. مشاركة الشاشة كاملة قد تحفظ الإشعارات والتطبيقات الأخرى. أوقف المشاركة من مؤشر النظام أو الإشعار. الفيديو المحمي قد يظهر أسود."),
        style=MaterialTheme.typography.bodySmall)
      OutlinedButton({yt?.let{choose(it.url())}},enabled=yt!=null){Text(t("Pair with a local video","ربط بنسخة فيديو محلية"))}
    }
  },confirmButton={
     Button({
       val m=c.getSystemService(android.media.projection.MediaProjectionManager::class.java)
-      projection.launch(m.createScreenCaptureIntent())
+      if(voice!="off")audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+      else projection.launch(m.createScreenCaptureIntent())
     },enabled=yt!=null && active==null){Text(t("Share screen","مشاركة الشاشة"))}
  },dismissButton={TextButton({showLink=false}){Text(t("Cancel","إلغاء"))}})
  BackHandler(p!=null){id=-1}
  Column(Modifier.safeDrawingPadding().fillMaxSize()){
    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
       if(p!=null) TextButton(onClick={id=-1}){Text(t("Library","المكتبة"))}
-      Text(p?.title?:"SlideExtract Pro",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text(p?.title?:"SlideExtract Study",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
       TextButton(onClick=language){Text(t("عربي","English"))}
    }
    if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
@@ -162,6 +197,7 @@ private fun Home(language:()->Unit){
             }
             OutlinedButton(onClick={showLink=true}){Text("YouTube ↗",color=Color.White)}
           }
+          TextButton({askPhotos=true},enabled=!importing && active==null){Text(t("＋ Screenshots · auto crop","＋ لقطات شاشة · قص تلقائي"),color=mint)}
         }
       }
       Text(t("Your lectures","محاضراتك"),Modifier.padding(18.dp),fontWeight=FontWeight.Bold)
@@ -279,13 +315,10 @@ private fun Home(language:()->Unit){
        Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
        Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
        if(p.ocr){
-          Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-             listOf("eng+ara" to "EN + عربي","ara" to "عربي","eng" to "EN").forEach{(code,label)->
-                FilterChip(p.language==code,{update(p.copy(language=code))},{Text(label)})
-             }
-          }
+          ReadingLang(p.language){update(p.copy(language=it))}
           Setting(t("Combine bullet reveals","دمج مراحل ظهور النقاط"),p.collapse){update(p.copy(collapse=it))}
        }
+       SpokenLang(p.voice){update(p.copy(voice=it))}
        OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
        Button({start()},Modifier.fillMaxWidth(),enabled=active==null){Text(t("Extract slides","استخراج الشرائح"))}
        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
@@ -293,13 +326,19 @@ private fun Home(language:()->Unit){
      return@Column
    }else{
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(!p.live && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
+        if(p.voice!="off" && slides.any{!it.hidden && !it.spoken} && (p.live || p.pos>=p.duration)){
+          Button({
+            if(p.live && c.recording(p).length()<8000)c.message("YouTube audio unavailable · الصوت غير متاح")
+            else c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
+          },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
+        }
+        if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if(slides.any{!it.hidden})Format.entries.forEach{f->
           OutlinedButton({
             if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)
           }){Text(f.label)}
         }
-        if(!p.live)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
+        if(!p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
         TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }
    }
@@ -312,7 +351,7 @@ private fun Home(language:()->Unit){
    BoxWithConstraints(Modifier.fillMaxSize()){
      val wide=maxWidth>=760.dp
      Row(Modifier.fillMaxSize()){
-       if(wide || selected==null || running){
+       if((wide && selected?.spoken!=true) || selected==null || running){
          LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
           horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
            itemsIndexed(shown,key={_,s->s.id}){i,s->

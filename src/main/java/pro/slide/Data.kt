@@ -13,7 +13,7 @@ data class Project(
  val ocr:Boolean=true, val collapse:Boolean=true, val auto:Boolean=true,
  val camera:Boolean=false, val language:String="eng+ara",
  @ColumnInfo(defaultValue="1.0") val speed:Float=1f,
- @ColumnInfo(defaultValue="''") val source:String=""
+ @ColumnInfo(defaultValue="''") val source:String="", val voice:String="off"
 )
 
 @Entity(indices=[Index(value=["project","time"],unique=true)])
@@ -21,7 +21,8 @@ data class Slide(
  @PrimaryKey(autoGenerate=true) val id:Long=0,
  val project:Long, val time:Long, val rank:Long=time, val path:String,
  val text:String="", val boxes:String="[]", val quality:Int=100,
- val hidden:Boolean=false, val note:String="", val flag:String="", val crop:String=""
+ val hidden:Boolean=false, val note:String="", val flag:String="", val crop:String="",
+ val transcript:String="",val summary:String="",val spoken:Boolean=false
 )
 
 @Fts4(tokenizer=FtsOptions.TOKENIZER_UNICODE61)
@@ -38,6 +39,7 @@ abstract class Store {
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun save(p:Project)
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY rank") abstract fun slides(id:Long):Flow<List<Slide>>
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY time DESC LIMIT 1") abstract fun last(id:Long):Slide?
+ @Query("SELECT * FROM Slide WHERE project=:id AND hidden=0 ORDER BY time") abstract fun timeline(id:Long):List<Slide>
  @Query("SELECT rowid FROM Words WHERE Words MATCH :q") abstract fun matches(q:String):List<Long>
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun put(s:Slide):Long
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun index(w:Words)
@@ -47,7 +49,7 @@ abstract class Store {
  @Transaction open fun clear(id:Long){ clearIndex(id); clearSlides(id) }
  @Transaction open fun write(s:Slide):Slide {
    val id=put(s)
-   index(Words(id.toInt(), normalize(s.text+" "+s.note)))
+   index(Words(id.toInt(), normalize(s.text+" "+s.note+" "+s.transcript)))
    return s.copy(id=id)
  }
  @Transaction open fun commit(p:Project,s:Slide, prior:Slide?):Slide {
@@ -61,7 +63,7 @@ abstract class Store {
  }
 }
 
-@Database(entities=[Project::class,Slide::class,Words::class],version=2,exportSchema=false)
+@Database(entities=[Project::class,Slide::class,Words::class],version=3,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun store():Store
  companion object {
@@ -72,6 +74,13 @@ abstract class Library:RoomDatabase(){
         override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
            db.execSQL("ALTER TABLE Project ADD COLUMN speed REAL NOT NULL DEFAULT 1.0")
            db.execSQL("ALTER TABLE Project ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+        }
+       },object:androidx.room.migration.Migration(2,3){
+        override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
+           db.execSQL("ALTER TABLE Project ADD COLUMN voice TEXT NOT NULL DEFAULT 'off'")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN transcript TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN spoken INTEGER NOT NULL DEFAULT 0")
         }
        }).build().also{instance=it}
   }).store()

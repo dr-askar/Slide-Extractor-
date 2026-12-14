@@ -15,7 +15,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
  private val engine=TessBaseAPI()
  init {
    val dir=File(c.noBackupFilesDir,"tessdata").apply{mkdirs()}
-   for(l in listOf("ara","eng")){
+   for(l in lang.split("+")){
       val file=File(dir,"$l.traineddata")
       if(!file.exists()){
         val tmp=File(dir,"$l.tmp")
@@ -26,6 +26,30 @@ class Reader(c:Context,lang:String):AutoCloseable {
    check(engine.init(c.noBackupFilesDir.path,lang)){"OCR initialization failed"}
  }
  fun scan(b:Bitmap,s:Slide):Slide {
+   val first=pass(b,s,1f,TessBaseAPI.PageSegMode.PSM_AUTO)
+   if(first.quality>=87 && first.text.length>50)return first
+   val factor=(2100f/maxOf(b.width,b.height)).coerceIn(1f,2.1f)
+   val w=(b.width*factor).toInt();val h=(b.height*factor).toInt()
+   val enhanced=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+   try{
+     var light=0
+     for(y in 0 until b.height step 12)for(x in 0 until b.width step 12)
+        light+=if(Color.green(b.getPixel(x,y))>126)1 else -1
+     val scale=if(light>=0)1.42f else -1.42f
+     val bias=127f*(1-scale)
+     val m=ColorMatrix().apply{setSaturation(0f)}
+     m.postConcat(ColorMatrix(floatArrayOf(scale,0f,0f,0f,bias,0f,scale,0f,0f,bias,
+       0f,0f,scale,0f,bias,0f,0f,0f,1f,0f)))
+     Canvas(enhanced).drawBitmap(b,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG).apply{
+       colorFilter=ColorMatrixColorFilter(m)
+     })
+     val second=pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+     fun grade(a:Slide)=if(a.text.isBlank())-1.0 else a.quality+4*kotlin.math.ln(1.0+a.text.count{it.isLetterOrDigit()})
+     return if(grade(second)>grade(first) && second.text.length>=first.text.length*.58)second else first
+   }finally{enhanced.recycle()}
+ }
+ private fun pass(b:Bitmap,s:Slide,factor:Float,mode:Int):Slide {
+   engine.pageSegMode=mode
    engine.setImage(b)
    try{
      val text=engine.utF8Text.orEmpty().trim()
@@ -38,7 +62,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
          do {
            val line=it.getUTF8Text(level)?.trim().orEmpty()
            if(line.isNotEmpty()){
-             val box=it.getBoundingBox(level)?:continue
+             val box=(it.getBoundingBox(level)?:continue).map{v->(v/factor).toInt()}
              lines.put(JSONArray().put(line).put(box[0]).put(box[1]).put(box[2]).put(box[3]))
            }
          }while(it.next(level))
@@ -97,7 +121,20 @@ class Processor:Service(){
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
-           process(p,db,consent)
+           if(i?.action!="speech")process(p,db,consent)
+           val ready=db.project(id)?:return@launch
+           if(ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.state=="Complete")){
+              var label="Complete"
+              speech(this@Processor,ready,db,{!pause}){status->
+                 label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
+              }
+              val incomplete=db.timeline(id).any{!it.spoken}
+              db.save(ready.copy(state=when {
+                incomplete->"Audio paused"
+                label=="No speech detected"->label
+                else->"Complete"
+              }))
+           }
         } catch(e:Exception){
            db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}
         }
@@ -165,7 +202,9 @@ class Processor:Service(){
       }
       val accept:Consumer={ms,frame->
          val thumb=warp(frame(400),manual)
-         val a=signature(thumb);thumb.recycle()
+         val a=signature(thumb)
+         val aspect=thumb.width.toFloat()/thumb.height
+         thumb.recycle()
          val r=if(p.auto && manual==full)layout.read(a) else Region()
          val empty=p.live && a.count{it>35}<N/250
          val d=if(empty)null else gate.offer(a,ms,r)
@@ -173,8 +212,9 @@ class Processor:Service(){
             finish()
             pending=d
             best=-1.0
+            val panel=if(p.auto && manual==full)panel(a,aspect)else full
             active=Slide(project=p.id,time=ms,path=File(dir,"$ms.jpg").path,
-              crop=if(manual!=full)manual.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
+              crop=if(manual!=full)manual.joinToString(",") else if(panel!=full && r.left==0 && r.right==W)panel.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
                  r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
               flag=if(r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
          }
@@ -210,7 +250,7 @@ class Processor:Service(){
          val b=preview(this,p,ms,1920)
          val file=File(dir,"$ms.jpg")
          try{storeImage(b,file)}finally{b.recycle()}
-         active=Slide(project=p.id,time=ms,path=file.path,crop=p.crop,flag="Check motion")
+            active=Slide(project=p.id,time=ms,path=file.path,crop=p.crop,flag="Check motion")
          finish()
       }
       db.save(saved.copy(pos=if(pause)maxOf(saved.pos,tail-1200)else p.duration,

@@ -55,4 +55,19 @@ class VisionTest {
    assertNull(youtubeLink("https://youtube.com.example.org/watch?v=$id"))
    assertNull(youtubeLink("https://youtube.com/watch?v=short"))
  }
+ @Test fun screenshot(){
+   val a=IntArray(N){i->if(i/W in 60..119)245 else 12}
+   for(i in 65..85)a[i*W+146]=0
+   val q=panel(a,1f)
+   assertEquals(60f/H,q[1],.015f)
+   assertEquals(120f/H,q[5],.015f)
+   assertEquals(full,panel(paper,1.77f))
+ }
+ @Test fun keySentences(){
+   val source="IOP was 18 mmHg. The pressure was checked twice. IOP follow-up is important. Short break."
+   val result=highlights(source,"IOP and pressure")
+   assertTrue(result.lines().all{it in source})
+   assertTrue(result.length<source.length)
+   assertTrue(result.contains("IOP"))
+ }
 }

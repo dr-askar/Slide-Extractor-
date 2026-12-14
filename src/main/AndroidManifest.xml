@@ -6,7 +6,9 @@
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
- <application android:label="SlideExtract Pro" android:icon="@drawable/ic_slide" android:allowBackup="false" android:fullBackupContent="false" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <queries><package android:name="com.google.android.youtube"/></queries>
+ <application android:label="SlideExtract Study" android:icon="@drawable/ic_slide" android:allowBackup="false" android:fullBackupContent="false" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
   <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>

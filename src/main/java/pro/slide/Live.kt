@@ -1,6 +1,8 @@
 package pro.slide
 
 import android.app.Activity
+import android.media.*
+import java.io.*
 import android.content.*
 import android.graphics.*
 import android.hardware.display.DisplayManager
@@ -28,7 +30,7 @@ private fun Image.frame():Bitmap {
  return cropped
 }
 
-// A fresh user consent token is required for every session. No audio or video file.
+// A fresh user consent token is required for every session. Optional playback capture is restricted to YouTube media.
 fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer){
  val projection=checkNotNull(c.getSystemService(MediaProjectionManager::class.java)
    .getMediaProjection(Activity.RESULT_OK,grant))
@@ -44,6 +46,7 @@ fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer){
    ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3).use{reader->
      val display=projection.createVirtualDisplay("SlideExtract",w,h,dims.densityDpi,
        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.surface,null,handler)
+     val audio=if(p.voice=="off")null else Playback(c,p,projection)
      try{
        val began=SystemClock.elapsedRealtime()
        var last=0L
@@ -64,7 +67,40 @@ fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer){
              }
           }finally{frame.recycle()}
        }
-     }finally{display.release()}
+     }finally{audio?.close();display.release()}
    }
  }finally{projection.unregisterCallback(callback);projection.stop()}
+}
+
+@Suppress("DEPRECATION")
+private class Playback(c:Context,p:Project,projection:MediaProjection):AutoCloseable {
+ @Volatile private var stop=false
+ private val thread=kotlin.concurrent.thread(name="YouTube playback"){
+   val file=c.recording(p)
+   var rec:AudioRecord?=null
+   try{
+     val uid=c.packageManager.getApplicationInfo("com.google.android.youtube",0).uid
+     val config=AudioPlaybackCaptureConfiguration.Builder(projection)
+       .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUid(uid).build()
+     val fmt=AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+       .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setSampleRate(16000).build()
+     val input=AudioRecord.Builder().setAudioPlaybackCaptureConfig(config)
+       .setAudioFormat(fmt).setBufferSizeInBytes(64000).build()
+     rec=input
+     val buf=ByteArray(6400)
+     val end=SystemClock.elapsedRealtime()+3500
+     while(!stop && SystemClock.elapsedRealtime()<end)Thread.sleep(60)
+     if(!stop){
+       input.startRecording()
+       file.outputStream().buffered().use{out->
+         while(!stop && file.parentFile!!.usableSpace>100L*1024*1024){
+           val n=input.read(buf,0,buf.size,AudioRecord.READ_NON_BLOCKING)
+           if(n<0)break
+           if(n==0)Thread.sleep(25) else out.write(buf,0,n)
+         }
+       }
+     }
+   }catch(_:Exception){file.delete()}finally{rec?.release()}
+ }
+ override fun close(){stop=true;thread.join(2500)}
 }

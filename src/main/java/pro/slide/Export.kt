@@ -16,7 +16,7 @@ import java.util.zip.*
 import kotlin.math.*
 
 enum class Format(val label:String,val ext:String,val cols:Int=1,val rows:Int=1){
- PDF("PDF","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
+ PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
  INK("Ink saver","pdf"), CLEAN("Whiteboard","pdf"), MD("Markdown","zip"),ANKI("Anki","apkg")
 }
 
@@ -36,6 +36,9 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
              md.append("## ${i+1} · $at\n\n![Slide ${i+1}]($name)\n\n")
                .append(s.text.replace("&","&amp;").replace("<","&lt;")).append("\n\n")
                .append(s.note.replace("<","&lt;")).append("\n\n")
+             if(s.transcript.isNotBlank())md.append("### Key sentences\n\n")
+                .append(s.summary.replace("<","&lt;")).append("\n\n### Transcript\n\n")
+                .append(s.transcript.replace("<","&lt;")).append("\n\n")
              progress(i+1)
           }
           zip.entry("Lecture.md",md.toString())
@@ -69,7 +72,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
        val page=PDPage(size); doc.addPage(page)
        PDPageContentStream(doc,page).use{stream->
-         val cw=(size.width-24)/f.cols; val ch=(size.height-24)/f.rows
+         val cw=if(f==Format.STUDY)520f else (size.width-24)/f.cols; val ch=(size.height-24)/f.rows
          group.forEachIndexed{i,s->
            val b=printCopy(rendered(s),f)
            try{
@@ -79,6 +82,24 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
              val w=b.width*ratio; val h=b.height*ratio
              val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
              stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
+             if(f==Format.STUDY){
+                val text=stamp(s.time)+"\n\n"+s.summary.ifBlank{s.text.take(550)}+"\n\n"+s.note
+                val panel=Bitmap.createBitmap(840,1600,Bitmap.Config.ARGB_8888)
+                val canvas=Canvas(panel)
+                canvas.drawColor(Color.rgb(237,246,244))
+                val paint=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
+                   textSize=39f;color=Color.rgb(12,56,60)
+                }
+                fun layout()=android.text.StaticLayout.Builder.obtain(text,0,text.length,paint,740)
+                  .setLineSpacing(6f,1f).setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).build()
+                var lines=layout()
+                while(lines.height>1460 && paint.textSize>24f){ paint.textSize-=1f;lines=layout() }
+                canvas.translate(50f,50f)
+                canvas.save();canvas.clipRect(0,0,740,1460);lines.draw(canvas);canvas.restore()
+                if(lines.height>1460)canvas.drawText("…  Full text in Markdown",0f,1500f,paint)
+                stream.drawImage(JPEGFactory.createFromImage(doc,panel,.96f),537f,30f,285f,535f)
+                panel.recycle()
+             }
              if(!single){
                 stream.setLineWidth(.3f)
                 for(j in 1..3){

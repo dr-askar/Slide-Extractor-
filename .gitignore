@@ -8,3 +8,7 @@ local.properties
 src/main/assets/tessdata/
 src/main/assets/*.ttf
 src/androidTest/assets/*.mp4
+
+libs/*.aar
+src/main/assets/speech/
+src/androidTest/assets/*.wav
