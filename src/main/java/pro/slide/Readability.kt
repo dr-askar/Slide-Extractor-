@@ -52,3 +52,45 @@ fun prepareText(b:Bitmap,w:Int,h:Int):Bitmap{
  }
  return out
 }
+
+// A confident page result can still omit a full line of Arabic. Find ink
+// rows independently and only offer separated, text-shaped bands to OCR.
+fun textBands(b:Bitmap):List<Rect>{
+ val w=b.width;val h=b.height
+ val row=IntArray(w)
+ val result=ArrayList<Rect>()
+ val gap=(w/230).coerceIn(3,10)
+ var left=w;var right=0;var top=-1;var last=0;var ink=0
+ var changes=0
+ fun finish(){
+    if(top<0)return
+    val height=last-top+1
+    val width=right-left+1
+    if(height in 12..200 && width>height*2 && width>56 && changes>=7
+       && ink.toDouble()/(width*height) in .045.. .54){
+       result+=Rect(left,top,right+1,last+1)
+    }
+    left=w;right=0;top=-1;ink=0;changes=0
+ }
+ for(y in 0 until h){
+    b.getPixels(row,0,w,0,y,w,1)
+    var a=w;var z=0;var dark=0;var count=0
+    var prev=false
+    for(x in 0 until w){
+       val marked=(row[x] and 255)<145
+       if(marked){
+          if(!prev)count++
+          a=min(x,a);z=x;dark++
+       }
+       prev=marked
+    }
+    if(dark>=max(4,w/350)){
+       if(top<0)top=y
+       last=y;ink+=dark
+       left=min(left,a);right=max(right,z)
+       changes=max(changes,count)
+    }else if(top>=0 && y-last>gap)finish()
+ }
+ finish()
+ return result
+}

@@ -169,6 +169,18 @@ class OfflineTest {
        pack.delete()
     }
  }
+ @Test fun mixedArabicSlide(){
+    val inst=InstrumentationRegistry.getInstrumentation()
+    val b=inst.context.assets.open("mixed.png").use{BitmapFactory.decodeStream(it)}!!
+    Reader(inst.targetContext,"eng+ara+deu").use{reader->
+       val s=reader.scan(b,Slide(project=1,time=0,path="unused"))
+       val text=normalize(s.text)
+       assertTrue(text,text.contains("ضغط") && text.contains("الفحص"))
+       assertTrue(text,text.contains("18") && text.contains("retinal") && text.contains("makula"))
+       assertTrue(s.boxes,org.json.JSONArray(s.boxes).length()>=5)
+    }
+    b.recycle()
+ }
  @Test fun germanScreenshot(){
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     val b=Bitmap.createBitmap(900,1600,Bitmap.Config.ARGB_8888)

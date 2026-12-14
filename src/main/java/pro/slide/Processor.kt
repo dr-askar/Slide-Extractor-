@@ -27,11 +27,12 @@ class Reader(c:Context,lang:String):AutoCloseable {
  }
  fun scan(b:Bitmap,s:Slide,deep:Boolean=false):Slide {
    val first=pass(b,s,1f,TessBaseAPI.PageSegMode.PSM_AUTO)
-   if(!deep && first.quality>=92 && first.text.length>60)return first
+   val clearPage=!deep && first.quality>=92 && first.text.length>60
    val factor=(2400f/maxOf(b.width,b.height)).coerceIn(1f,3f)
    val enhanced=prepareText(b,(b.width*factor).toInt(),(b.height*factor).toInt())
    try{
-     val candidates=mutableListOf(first,pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT))
+     val candidates=mutableListOf(first)
+     if(!clearPage)candidates+=pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
      if(deep || candidates.all{it.quality<68 || it.text.isBlank()}){
         candidates+=pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
      }
@@ -45,7 +46,6 @@ class Reader(c:Context,lang:String):AutoCloseable {
         return a.quality+17*kotlin.math.sqrt(coverage)-junk*20-(if(coverage<.45)24 else 0)
      }
      val chosen=candidates.maxBy{grade(it)}
-     if(chosen.quality>90 && !deep)return chosen
      // Retry uncertain lines within their own box instead of replacing all
      // correctly read text just because a thin line or a caption was weak.
      val lines=JSONArray(chosen.boxes)
@@ -73,9 +73,33 @@ class Reader(c:Context,lang:String):AutoCloseable {
            improved=true
         }
      }
+     val fixed=(0 until lines.length()).map{lines.getJSONArray(it)}.toMutableList()
+     var recoveries=0
+     for(rect in textBands(enhanced)){
+        if(fixed.any{line->
+           val y0=line.getInt(2)*factor
+           val y1=line.getInt(4)*factor
+           minOf(rect.bottom.toFloat(),y1)-maxOf(rect.top.toFloat(),y0)>rect.height()*.22
+        })continue
+        if(recoveries++>=(if(deep)8 else 4))break
+        val h=rect.height()
+        val x0=maxOf(0,rect.left-h/2);val x1=minOf(enhanced.width,rect.right+h/2)
+        val y0=maxOf(0,rect.top-h/4);val y1=minOf(enhanced.height,rect.bottom+h/4)
+        val part=Bitmap.createBitmap(enhanced,x0,y0,x1-x0,y1-y0)
+        val retry=try{pass(part,s,1f,TessBaseAPI.PageSegMode.PSM_RAW_LINE)}
+                  finally{if(part!==enhanced)part.recycle()}
+        val value=retry.text.trim()
+        if(retry.quality<72 || value.count{it.isLetter()}<4 || value.contains('\n'))continue
+        val box=JSONArray().put(value).put((rect.left/factor).toInt()).put((rect.top/factor).toInt())
+           .put((rect.right/factor).toInt()).put((rect.bottom/factor).toInt()).put(retry.quality)
+        val position=fixed.indexOfFirst{it.getInt(2)>box.getInt(2)}
+        fixed.add(if(position<0)fixed.size else position,box)
+        improved=true
+     }
      if(!improved)return chosen
-     val fixed=(0 until lines.length()).map{lines.getJSONArray(it)}
-     return chosen.copy(text=fixed.joinToString("\n"){it.getString(0)},boxes=lines.toString(),
+     val finalBoxes=JSONArray()
+     for(line in fixed)finalBoxes.put(line)
+     return chosen.copy(text=fixed.joinToString("\n"){it.getString(0)},boxes=finalBoxes.toString(),
           quality=fixed.map{it.optInt(5,chosen.quality)}.average().toInt())
    }finally{enhanced.recycle()}
  }
