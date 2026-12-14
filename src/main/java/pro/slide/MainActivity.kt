@@ -80,15 +80,65 @@ private fun Home(language:()->Unit){
  val p=projects.find{it.id==id}
  val active by Processor.running.collectAsState()
  var importing by remember{mutableStateOf(false)}
+ val initial=remember{(c as Activity).intent.takeIf{it.action==Intent.ACTION_SEND}?.getStringExtra(Intent.EXTRA_TEXT)}
+ var showLink by rememberSaveable{mutableStateOf(initial!=null)}
+ var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
+ var speed by rememberSaveable{mutableFloatStateOf(1f)}
+ var title by rememberSaveable{mutableStateOf("")}
+ var paired by rememberSaveable{mutableStateOf("")}
+ val yt=remember(link){youtubeLink(link)}
+ val projection=rememberLauncherForActivityResult(StartActivityForResult()){res->
+    val data=res.data
+    if(res.resultCode==Activity.RESULT_OK && data!=null && yt!=null && active==null){
+      val project=Project(uri=yt.url(),title=title.ifBlank{"YouTube · "+yt.id},
+         duration=0,state="Starting",speed=speed,source=yt.url())
+      scope.launch{
+         withContext(Dispatchers.IO){db.save(project)}
+         id=project.id
+         showLink=false
+         try{
+            c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data))
+         }catch(e:Exception){c.message(e.message?:"Capture unavailable")}
+      }
+    }
+ }
  val select=rememberLauncherForActivityResult(StartActivityForResult()){r->
    val u=r.data?.data
    if(r.resultCode==Activity.RESULT_OK && u!=null)scope.launch{
       importing=true
-      try{id=withContext(Dispatchers.IO){openVideo(c,u).also{db.save(it)}.id}}
+      try{id=withContext(Dispatchers.IO){openVideo(c,u).copy(source=paired).also{db.save(it)}.id;}.also{showLink=false}}
       catch(e:Exception){c.message(e.message?:"Cannot open")}
       finally{importing=false}
    }
  }
+ fun choose(source:String){
+    paired=source
+    select.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
+       addCategory(Intent.CATEGORY_OPENABLE);type="video/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+    })
+ }
+ if(showLink)AlertDialog(onDismissRequest={showLink=false},title={Text("YouTube")},text={
+   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+     OutlinedTextField(link,{link=it.take(8192)},label={Text(t("Lecture link","رابط المحاضرة"))},
+        maxLines=3,isError=link.isNotEmpty() && yt==null)
+     OutlinedTextField(title,{title=it.take(96)},label={Text(t("Title (optional)","العنوان (اختياري)"))},singleLine=true)
+     Text(t("Open the video, pause at the start, then return here. Share only YouTube in landscape and play. Select the same speed below. Times are approximate.",
+       "افتح الفيديو وأوقفه عند البداية ثم ارجع لهون. شارك نافذة يوتيوب فقط وشغّل الفيديو بالعرض. اختَر نفس سرعة التشغيل. التوقيت تقريبي."))
+     OutlinedButton({yt?.let{c.openLecture(it)}},enabled=yt!=null){Text(t("Open YouTube ↗","فتح يوتيوب ↗"))}
+     Row(Modifier.horizontalScroll(rememberScrollState())){
+       listOf(1f,1.25f,1.5f,1.75f,2f).forEach{v->FilterChip(speed==v,{speed=v},{Text("$v×")})}
+     }
+     Text(t("Only capture material you may use. Whole-screen sharing can save notifications and other apps. No audio. Stop using the system sharing indicator or notification. Protected video may be blank.",
+       "التقط فقط المحتوى المسموح لك باستخدامه. مشاركة الشاشة كاملة قد تحفظ الإشعارات والتطبيقات الأخرى. بدون صوت. أوقف المشاركة من مؤشر النظام أو الإشعار. الفيديو المحمي قد يظهر أسود."),
+       style=MaterialTheme.typography.bodySmall)
+     OutlinedButton({yt?.let{choose(it.url())}},enabled=yt!=null){Text(t("Pair with a local video","ربط بنسخة فيديو محلية"))}
+   }
+ },confirmButton={
+    Button({
+      val m=c.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+      projection.launch(m.createScreenCaptureIntent())
+    },enabled=yt!=null && active==null){Text(t("Share screen","مشاركة الشاشة"))}
+ },dismissButton={TextButton({showLink=false}){Text(t("Cancel","إلغاء"))}})
  BackHandler(p!=null){id=-1}
  Column(Modifier.safeDrawingPadding().fillMaxSize()){
    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
@@ -101,10 +151,11 @@ private fun Home(language:()->Unit){
         Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
           Text(t("ON DEVICE   /   OFFLINE","محلي بالكامل   /   دون إنترنت"),color=mint,fontSize=12.sp,fontWeight=FontWeight.Bold)
           Text(t("From lecture to study notes","من المحاضرة إلى المراجعة"),fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold)
-          Button(enabled=!importing,onClick={select.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
-            addCategory(Intent.CATEGORY_OPENABLE);type="video/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-          })},colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
-             Text(t("＋  Choose video","＋  اختر فيديو"))
+          Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Button(enabled=!importing,onClick={choose("")},colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
+               Text(t("＋ Video","＋ فيديو"))
+            }
+            OutlinedButton(onClick={showLink=true}){Text("YouTube ↗",color=Color.White)}
           }
         }
       }
@@ -196,7 +247,7 @@ private fun Home(language:()->Unit){
    Text("${slides.count{!it.hidden}} "+t("slides","شريحة")+"  ·  "+p.state,color=sea,maxLines=2)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
-     Button({Processor.pause=true}){Text(t("Pause","إيقاف مؤقت"))}
+     Button({Processor.pause=true}){Text(if(p.live)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
    }else if(busy.isNotEmpty()){
       Text(busy);LinearProgressIndicator(Modifier.fillMaxWidth())
    }else if(setup){
@@ -220,7 +271,7 @@ private fun Home(language:()->Unit){
      return@Column
    }else{
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
+        if(!p.live && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if(slides.any{!it.hidden})Format.entries.forEach{f->
           OutlinedButton({
             format=f
@@ -232,7 +283,7 @@ private fun Home(language:()->Unit){
             })
           }){Text(f.label)}
         }
-        TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
+        if(!p.live)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
         TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }
    }

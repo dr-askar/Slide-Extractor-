@@ -31,7 +31,9 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
           list.forEachIndexed{i,s->
              val name="slides/${i+1}.jpg"
              zip.image(name,s)
-             md.append("## ${i+1} · [${stamp(s.time)}]\n\n![Slide ${i+1}]($name)\n\n")
+             val yt=youtubeLink(p.source)
+             val at=if(yt==null)"["+stamp(s.time)+"]" else "["+stamp(s.time)+"]("+yt.url(s.time+if(p.live)0 else yt.start)+")"
+             md.append("## ${i+1} · $at\n\n![Slide ${i+1}]($name)\n\n")
                .append(s.text.replace("&","&amp;").replace("<","&lt;")).append("\n\n")
                .append(s.note.replace("<","&lt;")).append("\n\n")
              progress(i+1)

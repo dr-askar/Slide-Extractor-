@@ -130,3 +130,47 @@ fun buildAllowed(a:String,b:String,d:Diff):Boolean {
  if(old.filter{it.any(Char::isDigit)}!=now.filter{it.any(Char::isDigit)}) return false
  return old.count{now.remove(it)}>=old.size*.94
 }
+
+// Conservative proposal for a bright screen against a dark auditorium.
+// Require sustained bright runs on each row, then check polygon coverage.
+fun screenCorners(a:IntArray):List<Float>? {
+ val border=ArrayList<Int>()
+ for(y in 0 until H step 3)for(x in 0 until W step 3)
+    if(x<8||x>=W-8||y<8||y>=H-8) border+=a[y*W+x]
+ val dark=border.sorted()[border.size/2]
+ val high=a.filterIndexed{i,_->i%13==0}.sorted().let{it[it.size*8/10]}
+ if(high-dark<48)return null
+ val threshold=(high+dark)/2
+ val scores=DoubleArray(4){Double.NEGATIVE_INFINITY}
+ val corners=MutableList(8){0f}
+ var area=0
+ for(y in 2 until H-2){
+    var start=W;var end=0
+    for(x in 2 until W-2) {
+       val i=y*W+x
+       if(a[i]<threshold||a[i-1]<threshold||a[i+1]<threshold||
+           a[i-W]<threshold||a[i+W]<threshold)continue
+       area++
+       start=min(start,x);end=max(end,x)
+    }
+    if(end-start<W/5)continue
+    for(k in 0..3){
+       val left=k==0||k==3
+       val x=if(left)start else end
+       val u=x.toDouble()/W;val v=y.toDouble()/H
+       val score=(if(left)-u else u)+(if(k<2)-v else v)
+       if(score>scores[k]){
+           scores[k]=score
+           corners[2*k]=(u+if(left)-.012 else .012).toFloat().coerceIn(0f,1f)
+           corners[2*k+1]=(v+if(k<2)-.018 else .018).toFloat().coerceIn(0f,1f)
+       }
+    }
+ }
+ var polygon=0f
+ for(i in 0..3){
+    val j=2*i;val k=(j+2)%8
+    polygon+=corners[j]*corners[k+1]-corners[k]*corners[j+1]
+ }
+ polygon/=2
+ return corners.takeIf{polygon in .22f.. .94f && area/(N*polygon)>.58f}
+}

@@ -1,1 +1,47 @@
-# Slide-Extractor-
+# SlideExtract Pro
+
+Early Android prototype for turning local lecture videos into study material. Kotlin, Compose Material 3, Room FTS4, MediaCodec, Tesseract and PDFBox. English and Arabic interface. Android 10+, 64-bit ARM or x86.
+
+## البدء
+
+اختر **فيديو** من الجهاز. إذا كانت الشريحة جزءاً من الشاشة يمكنك تحديد زواياها الأربع قبل الاستخراج. افتح أي شريحة لمراجعتها أو كتابة سؤال أنكي. راجع الشرائح المخفية لاسترجاع أي مرحلة مدموجة. التصدير يضم الشرائح الظاهرة وفق ترتيبها الحالي.
+
+من يوتيوب اختر **مشاركة** ثم SlideExtract Pro، أو الصق الرابط في زر YouTube. يمكنك ربطه بفيديو محفوظ محلياً أو التقاط الشرائح أثناء المشاهدة بإذن مشاركة الشاشة. اختر مشاركة نافذة يوتيوب فقط إن أمكن. عند مشاركة الشاشة كاملة قد تظهر إشعاراتك في الصور. أوقف المشاركة من مؤشر النظام أو الإشعار. لا يوجد تنزيل للفيديو. توقيت الالتقاط المباشر تقديري ويتأثر بالتوقف والإعلانات وتغيير السرعة.
+
+## Local workflow
+
+Choose a local video from a provider supporting persistent access, set the crop and OCR language, then extract. Manual corners override automatic layout tracking. Filmed mode proposes a bright screen from a single preview and waits longer for changes. Use manual adjustment for a dark projector or a moving camera. Final builds hide earlier states only when visual addition and OCR containment agree. Turn off combining to keep every stable step. Hidden slides can be restored. Merge keeps the selected image, moves notes and hides the preceding one.
+
+Export one slide per page, four or six with space for notes, Markdown ZIP with images, or legacy Anki APKG. The note field becomes the flashcard question. Otherwise the first recognized line is used. Inspect OCR numbers, images and text order before relying on them. Protect your exported files separately.
+
+## YouTube links
+
+Paste a watch, youtu.be, shorts, embed or live link, or share plain text from YouTube. The app drops tracking parameters and preserves the start time. Opening the link launches the external player, which normally needs internet. No API credentials, downloads or embedded browser. Pairing assumes the local copy starts at the linked timestamp. Live mode uses Android MediaProjection only with explicit consent and a visible foreground service. Use only material you may capture. Choose the YouTube window, play landscape after the short startup delay, then stop from Android or the notification. No audio is requested. Protected content can appear blank. Full-screen sharing can include private notifications and other windows. Live timestamps are estimates based on elapsed time and the selected playback rate. They drift during ads, seeks and pauses. Live processing ends after four hours or at a safety stop and cannot be resumed. Local processing supports pause and resume.
+
+## Build
+
+Install JDK 17, Android SDK platform 35, build-tools 35.0.0, Gradle 8.11.1 and DejaVu Sans. Set ANDROID_HOME. On Linux run these commands from the repository root.
+
+```sh
+bash prepare.sh
+gradle testDebugUnitTest assembleDebug
+```
+
+The preparation script fetches the two pinned tessdata_fast 4.1.0 files during **build**, checks SHA-256 and copies DejaVu Sans. Set SLIDE_FONT to override the local TTF path. Dependencies and models require internet on the build machine once. The APK contains both models. No INTERNET permission. No analytics, cloud OCR or audio access. The Room database, images and OCR files use the app's no-backup directory. Exports and external players are controlled by the user. The debug build is for testing. Use your own private signing key for distribution and updates.
+
+Output is build/outputs/apk/debug/SlideExtract-debug.apk. For a device test install ffmpeg with drawtext and libx264, then run
+
+```sh
+bash fixture.sh
+gradle connectedDebugAndroidTest
+```
+
+The device test uses a synthetic nine-second lecture. It checks decoding, stable states, OCR, index lookup and export containers. It does not certify performance on long videos, Arabic copy order in all PDF readers, deck import, or YouTube screen sharing. Verify those on target devices.
+
+## Limitations
+
+This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallback. Codec support, speed and thermal behavior depend on the device. Changing layouts and PiP use motion and edge heuristics. Aggressive motion can hide real changes, and short slides may be missed. No guaranteed recovery of glare, hidden pixels, moving-camera stabilization or automatic speaker detection. No destructive color enhancement. Verify before deleting source files. Large exports should stay in the foreground. The APK is an early test build.
+
+## Third-party components
+
+Tesseract4Android, Tesseract language data and PDFBox use Apache 2.0. The DejaVu font license and Apache license are included under src/main/assets. See the upstream projects for dependency notices.

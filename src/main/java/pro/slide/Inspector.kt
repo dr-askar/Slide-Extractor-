@@ -69,8 +69,9 @@ import kotlin.math.*
    Row(verticalAlignment=Alignment.CenterVertically){
      TextButton({close()}){Text(t("‹ Grid","الشرائح"))}
      Text(stamp(s.time),Modifier.weight(1f))
-     FilledTonalButton({play=!play}){Text(if(play)t("Image","الصورة")else t("▶ Video","▶ الفيديو"))}
+     FilledTonalButton({if(p.live)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else t("▶ Video","▶ الفيديو"))}
    }
+   if(!p.live && p.source.isNotBlank())TextButton({youtubeLink(p.source)?.let{c.openLecture(it,s.time+it.start)}}){Text("YouTube ↗")}
    if(play)Movie(p,s.time)else Thumb(s,true)
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    Row(Modifier.horizontalScroll(rememberScrollState())){
@@ -134,6 +135,9 @@ private fun validQuad(a:List<Float>):Boolean=(0..3).all{i->
          }
          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
            TextButton(dismiss){Text(t("Cancel","إلغاء"),color=Color.White)}
+           TextButton({
+             bmp?.let{image->q=screenCorners(signature(image))?:q.also{c.message("No clear screen border")}}
+           }){Text(t("Auto","تلقائي"),color=mint)}
            TextButton({q=full}){Text(t("Reset","إعادة"),color=mint)}
            Button({save(if(q==full)"" else q.joinToString(","))},enabled=validQuad(q)){Text(t("Apply","تطبيق"))}
          }

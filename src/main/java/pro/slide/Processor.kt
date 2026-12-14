@@ -63,6 +63,7 @@ class Processor:Service(){
     val running=MutableStateFlow<Long?>(null)
     @Volatile var pause=false
  }
+ private var liveMode=false
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  private val nm by lazy{getSystemService(NotificationManager::class.java)}
  private val power by lazy{getSystemService(PowerManager::class.java)}
@@ -74,7 +75,7 @@ class Processor:Service(){
    return Notification.Builder(this,"slides").setContentTitle("SlideExtract Pro")
     .setSmallIcon(R.drawable.ic_slide).setOngoing(true).setOnlyAlertOnce(true)
     .setContentText(label).setContentIntent(open)
-    .addAction(Notification.Action.Builder(null,"Pause",stop).build()).build()
+    .addAction(Notification.Action.Builder(null,if(liveMode)"Stop sharing" else "Pause",stop).build()).build()
  }
  override fun onBind(i:Intent?)=null
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
@@ -82,7 +83,11 @@ class Processor:Service(){
    if(running.value!=null) return START_NOT_STICKY
    val id=i?.getLongExtra("id",-1)?:-1L
    nm.createNotificationChannel(NotificationChannel("slides","Extraction",NotificationManager.IMPORTANCE_LOW))
-   startForeground(23,notification("Preparing…"),if(Build.VERSION.SDK_INT>=35)
+   @Suppress("DEPRECATION")
+   val consent=i?.getParcelableExtra<Intent>("consent")
+   liveMode=consent!=null
+   startForeground(23,notification(if(liveMode)"Capturing slides · Stop to finish" else "Preparing…"),
+      if(liveMode) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else if(Build.VERSION.SDK_INT>=35)
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
    running.value=id; pause=false
    scope.launch {
@@ -92,7 +97,7 @@ class Processor:Service(){
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
-           process(p,db)
+           process(p,db,consent)
         } catch(e:Exception){
            db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}
         }
@@ -106,12 +111,17 @@ class Processor:Service(){
  override fun onDestroy(){pause=true;scope.cancel();super.onDestroy()}
  override fun onTimeout(startId:Int,fgsType:Int){pause=true;stopSelf()}
 
- private fun process(p:Project,db:Store){
+ private fun process(p:Project,db:Store,consent:Intent?){
    val dir=folder(p.id)
    val gate=Gate(if(p.camera)1000 else 680)
    val layout=Layout()
    var prior=db.last(p.id)
-   val manual=p.crop.quad()
+   val manual=if(p.camera && p.auto && p.crop.isEmpty()) {
+      runCatching {
+        val b=preview(this,p,p.duration/5,640)
+        try{screenCorners(signature(b))?:full}finally{b.recycle()}
+      }.getOrDefault(full)
+   }else p.crop.quad()
    prior?.let{
       val b=warp(BitmapFactory.decodeFile(it.path),manual)
       gate.anchor=signature(b); b.recycle()
@@ -153,7 +163,7 @@ class Processor:Service(){
          prior=db.commit(saved,s,if(merge)old?.copy(hidden=true,flag="Build step") else null)
          active=null
       }
-      decode(this,p,::keep){ms,frame->
+      val accept:Consumer={ms,frame->
          val thumb=warp(frame(400),manual)
          val a=signature(thumb);thumb.recycle()
          val r=if(p.auto && manual==full)layout.read(a) else Region()
@@ -163,7 +173,7 @@ class Processor:Service(){
             pending=d
             best=-1.0
             active=Slide(project=p.id,time=ms,path=File(dir,"$ms.jpg").path,
-              crop=if(manual!=full)p.crop else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
+              crop=if(manual!=full)manual.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
                  r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
               flag=if(r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
          }
@@ -179,14 +189,20 @@ class Processor:Service(){
          tail=ms
          if(SystemClock.elapsedRealtime()-lastProgress>1000){
            lastProgress=SystemClock.elapsedRealtime()
-           val label=stamp(ms)+" / "+stamp(p.duration)
+           val label=if(p.live)"Screen capture · "+stamp(ms) else stamp(ms)+" / "+stamp(p.duration)
            db.save(saved.copy(state=label))
            nm.notify(23,notification(label))
          }
          if(thermal>=PowerManager.THERMAL_STATUS_MODERATE)Thread.sleep(65)
          if(gate.probing)180L else 500L
       }
+      if(p.live)capture(this,requireNotNull(consent),p,::keep,accept)
+      else decode(this,p,::keep,accept)
       finish()
+      if(p.live){
+         db.save(saved.copy(pos=tail,duration=tail,state=if(prior==null)"No visible slides" else "Complete"))
+         return
+      }
       // Very short clips and continuously moving recordings need an explicit review frame.
       if(prior==null && !pause){
          val ms=tail/2

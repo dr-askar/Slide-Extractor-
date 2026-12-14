@@ -11,7 +11,9 @@ data class Project(
  val uri:String, val title:String, val duration:Long,
  val pos:Long=0, val state:String="Ready", val crop:String="",
  val ocr:Boolean=true, val collapse:Boolean=true, val auto:Boolean=true,
- val camera:Boolean=false, val language:String="eng+ara"
+ val camera:Boolean=false, val language:String="eng+ara",
+ @ColumnInfo(defaultValue="1.0") val speed:Float=1f,
+ @ColumnInfo(defaultValue="''") val source:String=""
 )
 
 @Entity(indices=[Index(value=["project","time"],unique=true)])
@@ -59,14 +61,19 @@ abstract class Store {
  }
 }
 
-@Database(entities=[Project::class,Slide::class,Words::class],version=1,exportSchema=false)
+@Database(entities=[Project::class,Slide::class,Words::class],version=2,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun store():Store
  companion object {
   @Volatile private var instance:Library?=null
   fun of(c:Context):Store = (instance ?: synchronized(this){
     instance ?: Room.databaseBuilder(c.applicationContext,Library::class.java,
-       File(c.noBackupFilesDir,"projects.db").absolutePath).build().also{instance=it}
+       File(c.noBackupFilesDir,"projects.db").absolutePath).addMigrations(object:androidx.room.migration.Migration(1,2){
+        override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
+           db.execSQL("ALTER TABLE Project ADD COLUMN speed REAL NOT NULL DEFAULT 1.0")
+           db.execSQL("ALTER TABLE Project ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+        }
+       }).build().also{instance=it}
   }).store()
  }
 }

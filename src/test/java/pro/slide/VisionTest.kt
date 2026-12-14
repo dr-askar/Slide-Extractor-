@@ -8,6 +8,13 @@ class VisionTest {
  private fun block(x:Int,y:Int,w:Int,h:Int)=paper.clone().apply{
     for(i in y until y+h) for(j in x until x+w)this[i*W+j]=10
  }
+ @Test fun screen(){
+   val a=IntArray(N){i->if(i%W in 42..276 && i/W in 24..160)230 else 25}
+   val q=screenCorners(a)!!
+   assertEquals(42f/W,q[0],.02f)
+   assertEquals(160f/H,q[5],.03f)
+   assertNull(screenCorners(paper))
+ }
  @Test fun identical(){assertFalse(compare(paper,paper).changed)}
  @Test fun cursor(){assertFalse(compare(paper,block(30,40,3,3)).changed)}
  @Test fun mask(){
@@ -38,4 +45,14 @@ class VisionTest {
     assertFalse(buildAllowed("RNFL OCT","RNFL OCT",d))
  }
  @Test fun search(){assertEquals("العين",normalize("الْعَين"))}
+ @Test fun youtube(){
+   val id="abcdefgh_12"
+   assertEquals(LectureLink(id,83000),youtubeLink("Lecture https://youtu.be/$id?si=abc&t=1m23s"))
+   assertEquals(LectureLink(id),youtubeLink("https://m.youtube.com/watch?v=$id&list=abc"))
+   assertEquals(LectureLink(id),youtubeLink("youtube.com/shorts/$id"))
+   assertEquals(LectureLink(id),youtubeLink("https://www.youtube.com/live/$id"))
+   assertNull(youtubeLink("https://notyoutube.com/watch?v=$id"))
+   assertNull(youtubeLink("https://youtube.com.example.org/watch?v=$id"))
+   assertNull(youtubeLink("https://youtube.com/watch?v=short"))
+ }
 }
