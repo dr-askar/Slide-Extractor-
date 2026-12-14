@@ -10,12 +10,14 @@ import java.nio.ByteOrder
 import kotlin.math.*
 
 class Voice(c:Context,lang:String):AutoCloseable {
- private val asr=OfflineRecognizer(c.assets,OfflineRecognizerConfig(
+ private val large=c.qualitySpeech()
+ private val prefix=if(large)File(c.smallDir(),"small").absolutePath else "speech/base"
+ private val asr=OfflineRecognizer(if(large)null else c.assets,OfflineRecognizerConfig(
    featConfig=FeatureConfig(sampleRate=16000,featureDim=80),
    modelConfig=OfflineModelConfig(
-     whisper=OfflineWhisperModelConfig(encoder="speech/tiny-encoder.int8.onnx",
-        decoder="speech/tiny-decoder.int8.onnx",language=if(lang=="auto")"" else lang,task="transcribe"),
-     tokens="speech/tiny-tokens.txt",numThreads=2,modelType="whisper")))
+     whisper=OfflineWhisperModelConfig(encoder="$prefix-encoder.int8.onnx",
+        decoder="$prefix-decoder.int8.onnx",language=if(lang=="auto")"" else lang,task="transcribe"),
+     tokens="$prefix-tokens.txt",numThreads=2,modelType="whisper")))
  fun recognize(samples:FloatArray):String {
    if(samples.size<4000 || samples.none{abs(it)>.009f})return ""
    val stream=asr.createStream()
@@ -59,7 +61,7 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
     codec.configure(fmt,null,null,0);codec.start()
     extractor.seekTo(from*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
     val info=MediaCodec.BufferInfo()
-    var end=false;var stalled=0;var phase=0L
+    var end=false;var stalled=0;var resampler:VoiceResampler?=null;var lastRate=0
     while(keep()){
       if(!end){
         val i=codec.dequeueInputBuffer(8000)
@@ -82,15 +84,15 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
            check(fp||encoding==AudioFormat.ENCODING_PCM_16BIT){"Unsupported PCM"}
            val buf=checkNotNull(codec.getOutputBuffer(i)).order(ByteOrder.nativeOrder())
            val frames=info.size/channels/(if(fp)4 else 2)
-           val samples=FloatArray((frames*16000L/rate).toInt()+2)
+           if(rate!=lastRate){resampler=VoiceResampler(rate);lastRate=rate}
+           val samples=FloatArray(frames)
            var count=0
            repeat(frames){
              var mono=0f
              repeat(channels){mono+=if(fp)buf.float else buf.short/32768f}
-             phase+=16000
-             while(phase>=rate){samples[count++]=mono/channels;phase-=rate}
+             samples[count++]=mono/channels
            }
-           receive(info.presentationTimeUs/1000,samples.copyOf(count))
+           receive(info.presentationTimeUs/1000,resampler!!.convert(samples))
         }
         if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
       }finally{codec.releaseOutputBuffer(i,false)}
@@ -105,49 +107,44 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
  if(i<0)return
  val from=if(i==0)0L else (list[i].time-650).coerceAtLeast(0)
  val power=c.getSystemService(PowerManager::class.java)
- val buffer=FloatArray(16000*23)
- var used=0
  var total=0L
- val text=StringBuilder()
+ var text=""
  var interrupted=false
  fun allowed():Boolean{
     if(!keep() || power.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE)interrupted=true
     return !interrupted
  }
- progress("Whisper · "+(i+1)+" / "+list.size)
+ val model=if(c.qualitySpeech())"Whisper Small" else "Whisper Base"
+ progress("$model · "+(i+1)+" / "+list.size)
  Voice(c,p.voice).use{voice->
-    fun flush(){
-       if(used==0||!allowed())return
-       val part=voice.recognize(buffer.copyOf(used))
-       if(part.isNotBlank()){
-          if(text.isNotEmpty())text.append('\n')
-          text.append(part)
-       }
-       used=0
+    val chunks=PauseChunks {samples,overlap->
+        if(allowed()){
+          val part=voice.recognize(samples)
+          text=joinSpeech(text,part,overlap)
+        }
     }
     fun complete(){
-       flush()
+       chunks.finish()
        if(!allowed())return
        val s=list[i]
-       val transcript=text.toString()
-       db.write(s.copy(transcript=transcript,summary=highlights(transcript,s.text),spoken=true))
-       i++;text.clear()
-       if(i<list.size)progress("Whisper · "+(i+1)+" / "+list.size)
+       db.write(s.copy(transcript=text,summary=highlights(text,s.text),spoken=true))
+       i++;text=""
+       if(i<list.size)progress("$model · "+(i+1)+" / "+list.size)
     }
     audioTrack(c,p,from,::allowed){at,samples->
-       while(i<list.lastIndex && at>=list[i+1].time-650 && allowed())complete()
-       total+=samples.size
-       for(v in samples){
-         if(used>=buffer.size){flush();if(interrupted)break}
-         buffer[used++]=v
+       // Give the current utterance a short grace period for a quiet boundary.
+       while(i<list.lastIndex && at>=list[i+1].time-650 && allowed()){
+          if(at<list[i+1].time && samples.any{abs(it)>.025f})break
+          complete()
        }
+       total+=samples.size
+       if(!interrupted)chunks.add(samples)
     }
     if(!allowed())return
     check(total>0){"No decoded audio"}
-    complete()
+    while(i<list.size && allowed())complete()
  }
  if(!interrupted && p.live)c.recording(p).delete()
  if(!interrupted && db.timeline(p.id).none{it.transcript.isNotBlank()})
    progress("No speech detected")
 }
-

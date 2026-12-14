@@ -43,6 +43,7 @@ class OfflineTest {
    for(fmt in Format.entries){
       val file=File(root,fmt.name+"."+fmt.ext)
       export(c,p,slides,fmt,Uri.fromFile(file)){}
+      if(fmt==Format.TXT){assertTrue(file.readText().contains(p.title)); continue}
       assertTrue(file.length()>500)
       if(fmt.ext=="pdf")PDDocument.load(file).use{
          assertEquals(if(fmt.cols==1)3 else 1,it.numberOfPages)
@@ -66,6 +67,45 @@ class OfflineTest {
    assertTrue(s.summary.isNotBlank())
    db.clear(p.id);db.remove(p.id)
  }
+ @Test fun zoomAndCaptions(){
+   val inst=InstrumentationRegistry.getInstrumentation()
+   val c=inst.targetContext
+   val m4a=File(c.cacheDir,"zoom.m4a")
+   inst.context.assets.open("zoom.m4a").use{input->m4a.outputStream().use{input.copyTo(it)}}
+   val p=Project(uri=Uri.fromFile(m4a).toString(),title="Zoom",duration=6900,
+      voice="en",audioOnly=true,ocr=false)
+   val db=Library.of(c)
+   db.save(p)
+   audioSections(c,p,db)
+   speech(c,p,db,{true}){}
+   val spoken=db.timeline(p.id).single()
+   assertTrue(spoken.transcript,spoken.transcript.contains("night",true) || spoken.transcript.contains("yellow",true))
+   val vtt=File(c.cacheDir,"Zoom.vtt")
+   vtt.writeText("WEBVTT\n\n1\n00:00:01.100 --> 00:00:03.900\nالعين OCT")
+   assertEquals(1,attachCaptions(c,p,db,Uri.fromFile(vtt)))
+   val updated=db.timeline(p.id)
+   assertEquals("العين OCT",updated.single().transcript)
+   assertTrue(db.matches("العين").contains(updated.single().id))
+   val text=File(c.cacheDir,"Transcript.txt")
+   export(c,p,updated,Format.TXT,Uri.fromFile(text)){}
+   assertTrue(text.readText().contains("[00:00:00]\nالعين OCT"))
+   db.clear(p.id);db.remove(p.id);c.folder(p.id).deleteRecursively()
+ }
+ @Test fun lowContrastText(){
+    val c=InstrumentationRegistry.getInstrumentation().targetContext
+    val b=Bitmap.createBitmap(800,450,Bitmap.Config.ARGB_8888)
+    val canvas=Canvas(b)
+    canvas.drawColor(Color.rgb(54,54,54))
+    val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.rgb(107,107,107);textSize=48f}
+    canvas.drawText("Retina Lecture",60f,130f,pen)
+    canvas.drawText("OCT 18",60f,250f,pen)
+    Reader(c,"eng").use{reader->
+       val s=reader.scan(b,Slide(project=1,time=0,path="test"),true)
+       assertTrue(s.text,s.text.contains("Retina",true) && s.text.contains("18"))
+       assertTrue(s.boxes.length>4)
+    }
+    b.recycle()
+ }
  @Test fun germanScreenshot(){
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     val b=Bitmap.createBitmap(900,1600,Bitmap.Config.ARGB_8888)
@@ -82,7 +122,9 @@ class OfflineTest {
     file.outputStream().use{b.compress(Bitmap.CompressFormat.PNG,100,it)}
     b.recycle()
     val db=Library.of(c)
-    val id=pictures(c,listOf(Uri.fromFile(file)),"deu+eng",db)
+    val id=pictures(c,listOf(Uri.fromFile(file),Uri.fromFile(file)),"deu+eng",db)
+    assertTrue(db.last(id)!!.repeatOf>0)
+    assertEquals(1,db.timeline(id).count{!it.hidden})
     val s=db.last(id)!!
     assertTrue(s.crop.quad()[1] in .29f.. .36f)
     assertTrue(s.text,s.text.contains("Makula",true))

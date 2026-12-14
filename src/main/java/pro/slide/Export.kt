@@ -16,7 +16,7 @@ import java.util.zip.*
 import kotlin.math.*
 
 enum class Format(val label:String,val ext:String,val cols:Int=1,val rows:Int=1){
- PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
+ TXT("TXT","txt"),PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
  INK("Ink saver","pdf"), CLEAN("Whiteboard","pdf"), MD("Markdown","zip"),ANKI("Anki","apkg")
 }
 
@@ -26,6 +26,17 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
  try {
    tmp.outputStream().buffered().use{out->
      when(format){
+        Format.TXT -> {
+           val text=out.bufferedWriter()
+           text.appendLine(p.title)
+           list.forEachIndexed{i,s->
+              if(s.transcript.isNotBlank()){
+                 text.appendLine().appendLine("["+stamp(s.time)+"]").appendLine(s.transcript)
+              }
+              progress(i+1)
+           }
+           text.flush()
+        }
         Format.MD -> ZipOutputStream(out).use{zip->
           val md=StringBuilder("# "+p.title+"\n\n")
           list.forEachIndexed{i,s->

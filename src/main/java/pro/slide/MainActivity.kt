@@ -56,7 +56,7 @@ class MainActivity:ComponentActivity(){
 }
 
 fun Context.message(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
-private fun openVideo(c:Context,u:Uri):Project{
+fun openVideo(c:Context,u:Uri):Project{
  c.contentResolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION)
  val name=c.contentResolver.query(u,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{
     if(it.moveToFirst())it.getString(0) else null
@@ -65,8 +65,11 @@ private fun openVideo(c:Context,u:Uri):Project{
  try{
    m.setDataSource(c,u)
    val duration=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0
-   require(duration>0 && m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)=="yes"){"Unsupported video"}
-   return Project(uri=u.toString(),title=name.substringBeforeLast('.'),duration=duration)
+   val video=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)=="yes"
+   val audio=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"
+   require(duration>0 && (video||audio)){"Unsupported media"}
+   return Project(uri=u.toString(),title=name.substringBeforeLast('.'),duration=duration,
+      audioOnly=!video,ocr=video,voice=if(video)"off" else "auto")
  }finally{m.release()}
 }
 
@@ -142,10 +145,12 @@ private fun Home(language:()->Unit){
       finally{importing=false}
    }
  }
- fun choose(source:String){
+ fun choose(source:String,zoom:Boolean=false){
     paired=source
     select.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
-       addCategory(Intent.CATEGORY_OPENABLE);type="video/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+       addCategory(Intent.CATEGORY_OPENABLE);type=if(zoom)"*/*" else "video/*"
+       if(zoom)putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("video/*","audio/*","application/mp4"))
+       putExtra(Intent.EXTRA_LOCAL_ONLY,true)
     })
  }
  LaunchedEffect(showLink){
@@ -187,8 +192,10 @@ private fun Home(language:()->Unit){
       TextButton(onClick=language){Text(t("عربي","English"))}
    }
    if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
-      Card(Modifier.fillMaxWidth().padding(horizontal=16.dp),colors=CardDefaults.cardColors(containerColor=ink,contentColor=Color.White),shape=RoundedCornerShape(24.dp)){
-        Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+      LazyColumn(contentPadding=PaddingValues(horizontal=16.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+       item{
+       Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=ink,contentColor=Color.White),shape=RoundedCornerShape(24.dp)){
+        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
           Text(t("ON DEVICE   /   OFFLINE","محلي بالكامل   /   دون إنترنت"),color=mint,fontSize=12.sp,fontWeight=FontWeight.Bold)
           Text(t("From lecture to study notes","من المحاضرة إلى المراجعة"),fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold)
           Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -197,14 +204,20 @@ private fun Home(language:()->Unit){
             }
             OutlinedButton(onClick={showLink=true}){Text("YouTube ↗",color=Color.White)}
           }
+          OutlinedButton(onClick={choose("",true)},enabled=!importing){
+             Text(t("＋ Zoom / Audio · MP4, M4A","＋ زوم أو صوت · MP4، M4A"),color=mint)
+          }
           TextButton({askPhotos=true},enabled=!importing && active==null){Text(t("＋ Screenshots · auto crop","＋ لقطات شاشة · قص تلقائي"),color=mint)}
         }
       }
-      Text(t("Your lectures","محاضراتك"),Modifier.padding(18.dp),fontWeight=FontWeight.Bold)
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+        Text(t("Lectures","محاضراتك"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
+        SpeechSettings(!importing && active==null)
+      }
       if(importing)LinearProgressIndicator(Modifier.fillMaxWidth())
-      if(projects.isEmpty())Text(t("Choose a video saved on this device. Arabic and English OCR are included.",
-       "اختر فيديو محفوظاً على الجهاز. التعرّف على النص العربي والإنكليزي مدمج بالتطبيق."),Modifier.padding(horizontal=18.dp))
-      LazyColumn(contentPadding=PaddingValues(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+      if(projects.isEmpty())Text(t("For a Zoom recording choose MP4 for slides or M4A for audio. You can attach timed captions after processing.",
+       "لتسجيل زوم اختر MP4 مع الشرائح أو M4A للصوت فقط. يمكنك إرفاق ملف التفريغ الموقّت بعد المعالجة."),Modifier.padding(horizontal=18.dp))
+      }
          items(projects,key={it.id}){item->
            Surface(onClick={id=item.id},shape=RoundedCornerShape(16.dp)){
              Column(Modifier.fillMaxWidth().padding(16.dp)){
@@ -244,7 +257,8 @@ private fun Home(language:()->Unit){
  val saveFile=rememberLauncherForActivityResult(StartActivityForResult()){result->
    val to=result.data?.data
    if(result.resultCode==Activity.RESULT_OK && to!=null){
-     val list=slides.filterNot{it.hidden}
+     val list=if(format==Format.TXT)slides.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
+              else slides.filterNot{it.hidden}.map{it.withRepeats(slides)}
      scope.launch{
        busy="0 / ${list.size}"
        try{
@@ -259,7 +273,7 @@ private fun Home(language:()->Unit){
             format=f
             saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
                addCategory(Intent.CATEGORY_OPENABLE)
-               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";else->"application/octet-stream"}
+               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";"txt"->"text/plain";else->"application/octet-stream"}
                putExtra(Intent.EXTRA_LOCAL_ONLY,true)
                putExtra(Intent.EXTRA_TITLE,p.title+"-"+f.name+"."+f.ext)
             })
@@ -277,7 +291,9 @@ private fun Home(language:()->Unit){
        runCatching{db.matches(words.joinToString(" "){it+"*"})}.getOrNull()
     }
  }
- val shown=slides.filter{it.hidden==hidden && (matches==null || it.id in matches!!)}
+ val hits=matches?.toHashSet()
+ if(hits!=null)slides.filter{it.repeatOf>0 && it.id in hits}.forEach{hits.add(it.repeatOf)}
+ val shown=slides.filter{it.hidden==hidden && (hits==null || it.id in hits)}
  fun update(pr:Project){scope.launch(Dispatchers.IO){db.save(pr)}}
  fun start(){
     if(Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -302,7 +318,7 @@ private fun Home(language:()->Unit){
  if(crop)CropDialog({preview(c,p,p.duration/5)},p.crop,{crop=false}){v->update(p.copy(crop=v));crop=false}
  BackHandler(busy.isNotEmpty() || selected!=null){if(busy.isEmpty())detail=-1}
  Column(Modifier.padding(horizontal=14.dp)){
-   Text("${slides.count{!it.hidden}} "+t("slides","شريحة")+"  ·  "+p.state,color=sea,maxLines=2)
+   Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+p.state,color=sea,maxLines=2)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
      Button({Processor.pause=true}){Text(if(p.live)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
@@ -311,6 +327,8 @@ private fun Home(language:()->Unit){
    }else if(setup){
      Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp)){
        Text(t("Extraction settings","إعدادات الاستخراج"),fontSize=22.sp,fontWeight=FontWeight.Bold)
+       if(p.audioOnly)Text(t("Audio only · 90-second sections","صوت فقط · كل مقطع ٩٠ ثانية"))
+       else {
        Setting(t("Detect slide area & webcam","اكتشاف حدود الشريحة والكاميرا"),p.auto){update(p.copy(auto=it))}
        Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
        Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
@@ -318,22 +336,36 @@ private fun Home(language:()->Unit){
           ReadingLang(p.language){update(p.copy(language=it))}
           Setting(t("Combine bullet reveals","دمج مراحل ظهور النقاط"),p.collapse){update(p.copy(collapse=it))}
        }
+       }
        SpokenLang(p.voice){update(p.copy(voice=it))}
+       if(p.voice!="off")Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
+       if(!p.audioOnly)
        OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
-       Button({start()},Modifier.fillMaxWidth(),enabled=active==null){Text(t("Extract slides","استخراج الشرائح"))}
+       Button({start()},Modifier.fillMaxWidth(),enabled=active==null){
+          Text(if(!p.audioOnly)t("Extract slides","استخراج الشرائح")
+             else if(p.voice=="off")t("Prepare for captions","تحضير لاستيراد النص الموقّت")else t("Transcribe","تفريغ الصوت"))
+       }
        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }
      return@Column
    }else{
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(p.voice!="off" && slides.any{!it.hidden && !it.spoken} && (p.live || p.pos>=p.duration)){
+        if(p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
           Button({
             if(p.live && c.recording(p).length()<8000)c.message("YouTube audio unavailable · الصوت غير متاح")
             else c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
-        if(slides.any{!it.hidden})Format.entries.forEach{f->
+        if(!p.photos && !p.live && p.pos>=p.duration && slides.any{!it.hidden})
+           TranscriptTools(p,db,active==null){busy=it}
+        if(slides.any{!it.hidden})Format.entries.filter{
+          when{
+             it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
+             p.audioOnly->it==Format.MD || it==Format.STUDY
+             else->true
+          }
+        }.forEach{f->
           OutlinedButton({
             if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)
           }){Text(f.label)}
@@ -355,7 +387,7 @@ private fun Home(language:()->Unit){
          LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
           horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
            itemsIndexed(shown,key={_,s->s.id}){i,s->
-              Surface(onClick={if(!running)detail=s.id},shape=RoundedCornerShape(12.dp),
+              Surface(onClick={if(active==null)detail=s.id},shape=RoundedCornerShape(12.dp),
                border=if(detail==s.id)BorderStroke(2.dp,sea)else null){
                  Column{
                    Thumb(s)

@@ -25,27 +25,58 @@ class Reader(c:Context,lang:String):AutoCloseable {
    }
    check(engine.init(c.noBackupFilesDir.path,lang)){"OCR initialization failed"}
  }
- fun scan(b:Bitmap,s:Slide):Slide {
+ fun scan(b:Bitmap,s:Slide,deep:Boolean=false):Slide {
    val first=pass(b,s,1f,TessBaseAPI.PageSegMode.PSM_AUTO)
-   if(first.quality>=87 && first.text.length>50)return first
-   val factor=(2100f/maxOf(b.width,b.height)).coerceIn(1f,2.1f)
-   val w=(b.width*factor).toInt();val h=(b.height*factor).toInt()
-   val enhanced=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+   if(!deep && first.quality>=92 && first.text.length>60)return first
+   val factor=(2400f/maxOf(b.width,b.height)).coerceIn(1f,3f)
+   val enhanced=prepareText(b,(b.width*factor).toInt(),(b.height*factor).toInt())
    try{
-     var light=0
-     for(y in 0 until b.height step 12)for(x in 0 until b.width step 12)
-        light+=if(Color.green(b.getPixel(x,y))>126)1 else -1
-     val scale=if(light>=0)1.42f else -1.42f
-     val bias=127f*(1-scale)
-     val m=ColorMatrix().apply{setSaturation(0f)}
-     m.postConcat(ColorMatrix(floatArrayOf(scale,0f,0f,0f,bias,0f,scale,0f,0f,bias,
-       0f,0f,scale,0f,bias,0f,0f,0f,1f,0f)))
-     Canvas(enhanced).drawBitmap(b,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG).apply{
-       colorFilter=ColorMatrixColorFilter(m)
-     })
-     val second=pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
-     fun grade(a:Slide)=if(a.text.isBlank())-1.0 else a.quality+4*kotlin.math.ln(1.0+a.text.count{it.isLetterOrDigit()})
-     return if(grade(second)>grade(first) && second.text.length>=first.text.length*.58)second else first
+     val candidates=mutableListOf(first,pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT))
+     if(deep || candidates.all{it.quality<68 || it.text.isBlank()}){
+        candidates+=pass(enhanced,s,factor,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
+     }
+     fun letters(a:Slide)=a.text.count{it.isLetterOrDigit()}
+     val longest=candidates.maxOf{letters(it)}.coerceAtLeast(1)
+     fun grade(a:Slide):Double{
+        val n=letters(a)
+        if(n==0)return -1.0
+        val coverage=n.toDouble()/longest
+        val junk=((a.text.count{!it.isWhitespace()}-n).toDouble()/n-.4).coerceIn(0.0,1.0)
+        return a.quality+17*kotlin.math.sqrt(coverage)-junk*20-(if(coverage<.45)24 else 0)
+     }
+     val chosen=candidates.maxBy{grade(it)}
+     if(chosen.quality>90 && !deep)return chosen
+     // Retry uncertain lines within their own box instead of replacing all
+     // correctly read text just because a thin line or a caption was weak.
+     val lines=JSONArray(chosen.boxes)
+     var attempts=0
+     var improved=false
+     val order=(0 until lines.length()).sortedBy{lines.getJSONArray(it).optInt(5,100)}
+     for(i in order){
+        val line=lines.getJSONArray(i)
+        val conf=line.optInt(5,100)
+        if(conf>=(if(deep)87 else 72) || attempts>=(if(deep)10 else 4))break
+        val old=line.getString(0)
+        val x=(line.getInt(1)*factor-9).toInt().coerceAtLeast(0)
+        val y=(line.getInt(2)*factor-6).toInt().coerceAtLeast(0)
+        val right=(line.getInt(3)*factor+9).toInt().coerceAtMost(enhanced.width)
+        val bottom=(line.getInt(4)*factor+6).toInt().coerceAtMost(enhanced.height)
+        if(right-x<24 || bottom-y !in 12..230 || right-x<(bottom-y)*1.5)continue
+        attempts++
+        val part=Bitmap.createBitmap(enhanced,x,y,right-x,bottom-y)
+        val retry=try{pass(part,s,1f,TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)}
+                  finally{if(part!==enhanced)part.recycle()}
+        val text=retry.text.trim()
+        if(retry.quality>=maxOf(65,conf+9) && text.length.toDouble() in old.length*.65..maxOf(12.0,old.length*1.6)
+            && text.any{it.isLetter()} && text.filter{it.isDigit()}==old.filter{it.isDigit()}){
+           line.put(0,text).put(5,retry.quality)
+           improved=true
+        }
+     }
+     if(!improved)return chosen
+     val fixed=(0 until lines.length()).map{lines.getJSONArray(it)}
+     return chosen.copy(text=fixed.joinToString("\n"){it.getString(0)},boxes=lines.toString(),
+          quality=fixed.map{it.optInt(5,chosen.quality)}.average().toInt())
    }finally{enhanced.recycle()}
  }
  private fun pass(b:Bitmap,s:Slide,factor:Float,mode:Int):Slide {
@@ -63,7 +94,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
            val line=it.getUTF8Text(level)?.trim().orEmpty()
            if(line.isNotEmpty()){
              val box=(it.getBoundingBox(level)?:continue).map{v->(v/factor).toInt()}
-             lines.put(JSONArray().put(line).put(box[0]).put(box[1]).put(box[2]).put(box[3]))
+             lines.put(JSONArray().put(line).put(box[0]).put(box[1]).put(box[2]).put(box[3]).put(it.confidence(level).toInt()))
            }
          }while(it.next(level))
        } finally {it.delete()}
@@ -76,7 +107,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
 
 fun storeImage(b:Bitmap,file:File){
  val tmp=File(file.path+".part")
- tmp.outputStream().buffered().use{check(b.compress(Bitmap.CompressFormat.JPEG,96,it))}
+ tmp.outputStream().buffered().use{check(b.compress(Bitmap.CompressFormat.JPEG,98,it))}
  check(tmp.renameTo(file))
 }
 
@@ -121,7 +152,13 @@ class Processor:Service(){
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
-           if(i?.action!="speech")process(p,db,consent)
+           if(i?.action!="speech"){
+              if(p.audioOnly) audioSections(this@Processor,p,db)
+              else {
+                 process(p,db,consent)
+                 if(db.project(id)?.state=="Complete") hideRepeats(db,id)
+              }
+           }
            val ready=db.project(id)?:return@launch
            if(ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.state=="Complete")){
               var label="Complete"
@@ -205,24 +242,30 @@ class Processor:Service(){
          val a=signature(thumb)
          val aspect=thumb.width.toFloat()/thumb.height
          thumb.recycle()
-         val r=if(p.auto && manual==full)layout.read(a) else Region()
+         val auto=p.auto && manual==full
+         val motion=if(auto)layout.read(a) else Region()
+         val panel=if(auto && motion.left==0 && motion.right==W)panel(a,aspect)else full
+         // Analyze the same area that will be read and exported. Leave a small
+         // inset so a one-pixel player border doesn't count as new content.
+         val r=if(panel==full)motion else motion.copy(
+             left=(panel[0]*W).toInt()+3, right=(panel[2]*W).toInt()-3,
+             top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
          val empty=p.live && a.count{it>35}<N/250
          val d=if(empty)null else gate.offer(a,ms,r)
          if(d!=null){
             finish()
             pending=d
             best=-1.0
-            val panel=if(p.auto && manual==full)panel(a,aspect)else full
-            active=Slide(project=p.id,time=ms,path=File(dir,"$ms.jpg").path,
-              crop=if(manual!=full)manual.joinToString(",") else if(panel!=full && r.left==0 && r.right==W)panel.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
+            active=Slide(project=p.id,time=gate.startedAt,path=File(dir,"$ms.jpg").path,
+              crop=if(manual!=full)manual.joinToString(",") else if(panel!=full)panel.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
                  r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
-              flag=if(r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
+              flag=if(panel!=full||r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
          }
          val s=active
          if(s!=null && !empty && !gate.probing){
            val score=quality(a,r)
            if(score>best*1.12){
-             val b=frame(1920)
+             val b=frame(if(p.ocr)2304 else 1920)
              try{storeImage(b,File(s.path))}finally{b.recycle()}
              best=score
            }

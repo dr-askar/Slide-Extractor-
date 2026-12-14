@@ -43,6 +43,9 @@ import kotlin.math.*
  var play by remember{mutableStateOf(false)}
  var crop by remember{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
+ var ocr by rememberSaveable{mutableStateOf(false)}
+ var lang by rememberSaveable{mutableStateOf(p.language)}
+ var replacement by remember{mutableStateOf<Slide?>(null)}
  var note by rememberSaveable{mutableStateOf(s.note)}
  val visible=all.filterNot{it.hidden}
  val pos=visible.indexOfFirst{it.id==s.id}
@@ -54,6 +57,34 @@ import kotlin.math.*
      catch(e:Exception){c.message(e.message?:"Edit failed")}
      finally{busy=false}
    }
+ }
+ if(ocr)AlertDialog(onDismissRequest={ocr=false},
+    title={Text(t("Read again","إعادة قراءة الشريحة"))},
+    text={Column(Modifier.verticalScroll(rememberScrollState())){ReadingLang(lang){lang=it}}},
+    dismissButton={TextButton({ocr=false}){Text(t("Cancel","إلغاء"))}},
+    confirmButton={Button({
+       ocr=false
+       edit{
+          Reader(c,lang).use{reader->
+             val b=rendered(s)
+             try{replacement=reader.scan(b,s,true)}finally{b.recycle()}
+          }
+       }
+    }){Text(t("Read","قراءة"))}})
+ replacement?.let{result->
+   AlertDialog(onDismissRequest={replacement=null},title={Text(t("Review OCR","مراجعة النص"))},
+     text={Column(Modifier.verticalScroll(rememberScrollState())){
+        Text(t("New text","النص الجديد")+" · "+result.quality+"%")
+        Text(result.text.ifBlank{"—"})
+        HorizontalDivider(Modifier.padding(vertical=12.dp))
+        Text(t("Original","السابق")+" · "+s.quality+"%")
+        Text(s.text.ifBlank{"—"})
+     }},
+     dismissButton={TextButton({replacement=null}){Text(t("Keep original","إبقاء السابق"))}},
+     confirmButton={Button({replacement=null;edit{
+       db.write(s.copy(text=result.text,quality=result.quality,boxes=result.boxes,note=note,
+          summary=highlights(s.transcript,result.text)))
+     }},enabled=result.text.isNotBlank() && !busy){Text(t("Use new text","حفظ الجديد"))}})
  }
  if(crop)CropDialog({BitmapFactory.decodeFile(s.path)},s.crop,{crop=false}){v->
    crop=false
@@ -69,16 +100,17 @@ import kotlin.math.*
    Row(verticalAlignment=Alignment.CenterVertically){
      TextButton({close()}){Text(t("‹ Grid","الشرائح"))}
      Text(stamp(s.time),Modifier.weight(1f))
-     if(!p.photos)FilledTonalButton({if(p.live)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else t("▶ Video","▶ الفيديو"))}
+     if(!p.photos)FilledTonalButton({if(p.live)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else if(p.audioOnly)t("▶ Play","▶ استماع")else t("▶ Video","▶ الفيديو"))}
    }
    if(!p.live && p.source.isNotBlank())TextButton({youtubeLink(p.source)?.let{c.openLecture(it,s.time+it.start)}}){Text("YouTube ↗")}
-   if(play)Movie(p,s.time)else StudyPane(s)
+   if(play)Movie(p,s.time)else StudyPane(s.withRepeats(all))
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    Row(Modifier.horizontalScroll(rememberScrollState())){
-     TextButton({crop=true}){Text(t("Crop","قصّ"))}
+     if(!p.audioOnly)TextButton({crop=true}){Text(t("Crop","قصّ"))}
+     if(!p.audioOnly)TextButton({ocr=true},enabled=!busy){Text(t("Read again","إعادة القراءة"))}
      if(pos>0)TextButton({edit{db.swap(s,visible[pos-1])}}){Text(t("Earlier","تقديم"))}
      if(pos>=0 && pos<visible.lastIndex)TextButton({edit{db.swap(s,visible[pos+1])}}){Text(t("Later","تأخير"))}
-     TextButton({edit{db.write(s.copy(hidden=!s.hidden,note=note))}}){
+     TextButton({edit{db.write(s.copy(hidden=!s.hidden,note=note,repeatOf=0,flag=if(s.repeatOf>0)"" else s.flag))}}){
        Text(if(s.hidden)t("Restore","استعادة") else t("Hide","إخفاء"))
      }
      if(pos>0)TextButton({edit{
@@ -89,9 +121,11 @@ import kotlin.math.*
    }
    OutlinedTextField(note,{note=it},Modifier.fillMaxWidth(),label={Text(t("Note / Anki question","ملاحظة أو سؤال أنكي"))})
    Button({edit{db.write(s.copy(note=note))}},enabled=!busy && note!=s.note){Text(t("Save note","حفظ الملاحظة"))}
+   if(!p.audioOnly){
    Text("OCR  ·  ${s.quality}%")
    SelectionContainer{Text(s.text.ifBlank{"—"},style=MaterialTheme.typography.bodyMedium.copy(
      textDirection=androidx.compose.ui.text.style.TextDirection.Content))}
+   }
    Spacer(Modifier.height(32.dp))
  }
 }

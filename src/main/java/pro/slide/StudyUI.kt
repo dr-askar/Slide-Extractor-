@@ -94,6 +94,7 @@ fun pictures(c:Context,uris:List<Uri>,language:String,db:Store):Long{
         }finally{part.recycle()}
      }
    }
+   hideRepeats(db,p.id)
    db.save(p)
    return p.id
  }catch(e:Exception){db.clear(p.id);folder.deleteRecursively();throw e}

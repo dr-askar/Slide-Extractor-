@@ -5,10 +5,10 @@ import kotlin.math.*
 const val W=320
 const val H=180
 const val N=W*H
-data class Region(val left:Int=0,val right:Int=W,val mask:Long=0) {
+data class Region(val left:Int=0,val right:Int=W,val mask:Long=0,val top:Int=0,val bottom:Int=H) {
  fun active(x:Int,y:Int):Boolean {
     val cell=(y*8/H)*8+x*8/W
-    return x in left until right && (mask and (1L shl cell))==0L
+    return x in left until right && y in top until bottom && (mask and (1L shl cell))==0L
  }
 }
 data class Diff(val ratio:Double,val structural:Double,val gained:Int,val lost:Int,val peak:Int) {
@@ -106,6 +106,8 @@ class Gate(private val delay:Long=680){
  var anchor:IntArray?=null
  private var proposed:IntArray?=null
  private var since=0L
+ var startedAt=0L
+   private set
  val probing get()=proposed!=null
  fun offer(a:IntArray,t:Long,r:Region):Diff? {
    val delta=anchor?.let{compare(it,a,r)}
@@ -116,6 +118,7 @@ class Gate(private val delay:Long=680){
    }
    if(t-since<delay) return null
    proposed=null
+   startedAt=since
    anchor=a
    return delta?:Diff(1.0,1.0,0,0,0)
  }

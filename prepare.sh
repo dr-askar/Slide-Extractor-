@@ -13,12 +13,12 @@ for lang in eng ara deu fra spa tur; do
 done
 base=https://github.com/k2-fsa/sherpa-onnx/releases/download
 fetch "$base/v1.12.20/sherpa-onnx-1.12.20.aar" libs/sherpa-onnx-1.12.20.aar
-if [[ ! -s src/main/assets/speech/tiny-decoder.int8.onnx || ! -s src/androidTest/assets/voice.wav ]]; then
-  fetch "$base/asr-models/sherpa-onnx-whisper-tiny.tar.bz2" "$tmp/model.tar.bz2"
-  echo "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1  $tmp/model.tar.bz2" | sha256sum -c
+if [[ ! -s src/main/assets/speech/base-decoder.int8.onnx || ! -s src/androidTest/assets/voice.wav ]]; then
+  fetch "$base/asr-models/sherpa-onnx-whisper-base.tar.bz2" "$tmp/model.tar.bz2"
+  echo "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de  $tmp/model.tar.bz2" | sha256sum -c
   tar xjf "$tmp/model.tar.bz2" -C "$tmp"
-  cp "$tmp"/sherpa-onnx-whisper-tiny/{*.int8.onnx,tiny-tokens.txt} src/main/assets/speech/
-  cp "$tmp"/sherpa-onnx-whisper-tiny/test_wavs/0.wav src/androidTest/assets/voice.wav
+  cp "$tmp"/sherpa-onnx-whisper-base/{*.int8.onnx,base-tokens.txt} src/main/assets/speech/
+  cp "$tmp"/sherpa-onnx-whisper-base/test_wavs/0.wav src/androidTest/assets/voice.wav
 fi
 cp "${SLIDE_FONT:-/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf}" src/main/assets/DejaVuSans.ttf
 sha256sum -c models.sha256
