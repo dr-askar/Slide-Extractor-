@@ -80,7 +80,24 @@ fun alignCaptions(items:List<Slide>,duration:Long,cues:List<Caption>,builds:List
     s.copy(transcript=transcript,summary=highlights(transcript,s.text),spoken=true)
  }
 }
-fun attachCaptions(c:Context,p:Project,db:Store,uri:Uri):Int{
+// Position of the first shared frame on the external recording's clock.
+fun parseOffset(input:String):Long?{
+ val raw=input.trim()
+ if(raw.isEmpty())return 0L
+ val parts=raw.split(':')
+ if(parts.size !in 2..3 || parts.any{it.length !in 1..3 || !it.all(Char::isDigit)})return null
+ val values=parts.map{it.toLongOrNull()?:return null}
+ if(values.last()>=60 || values.size==3 && values[1]>=60)return null
+ return values.fold(0L){total,v->total*60+v}.times(1000L).takeIf{it<86400000L}
+}
+
+fun timedExcerpt(cues:List<Caption>,offset:Long,duration:Long):List<Caption>{
+ val end=offset+duration
+ return cues.filter{it.end>offset && it.start<end}.map{
+    it.copy(start=maxOf(0L,it.start-offset),end=minOf(duration,it.end-offset))
+ }.also{require(it.isNotEmpty()){"No captions in the selected time range"}}
+}
+fun attachCaptions(c:Context,p:Project,db:Store,uri:Uri,offset:Long=0):Int{
  val raw=checkNotNull(c.contentResolver.openInputStream(uri)).bufferedReader().use{reader->
    val buf=CharArray(8192)
    val out=StringBuilder()
@@ -92,8 +109,11 @@ fun attachCaptions(c:Context,p:Project,db:Store,uri:Uri):Int{
    }
    out.toString()
  }
- val items=alignCaptions(db.timeline(p.id),p.duration,captions(raw),db.buildTimes(p.id))
+ val cues=captions(raw)
+ val items=alignCaptions(db.timeline(p.id),p.duration,
+     if(p.screen)timedExcerpt(cues,offset,p.duration)else cues,db.buildTimes(p.id))
  db.writeBatch(items)
  db.save(p.copy(state="Complete"))
+ if(p.screen)c.recording(p).delete()
  return items.count{it.transcript.isNotEmpty()}
 }

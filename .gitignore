@@ -15,3 +15,4 @@ src/androidTest/assets/*.wav
 src/androidTest/assets/*.m4a
 src/androidTest/assets/*.zip
 src/androidTest/assets/mixed.png
+src/androidTest/assets/ci-emulator

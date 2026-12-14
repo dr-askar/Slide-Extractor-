@@ -2,6 +2,11 @@ package pro.slide
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.*
@@ -68,27 +73,62 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
  var confirm by rememberSaveable{mutableStateOf(false)}
  var rerun by rememberSaveable{mutableStateOf(false)}
  var lang by rememberSaveable{mutableStateOf(if(p.voice=="off")"auto" else p.voice)}
+ var offset by rememberSaveable{mutableStateOf("")}
+ val position=parseOffset(offset)
+ fun transcribe(uri:Uri?){
+   scope.launch{
+     onBusy("Whisper")
+     try{
+        withContext(Dispatchers.IO){
+           val linked=if(uri!=null){
+              val start=requireNotNull(position)
+              c.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              val reader=MediaMetadataRetriever()
+              try{
+                 reader.setDataSource(c,uri)
+                 val duration=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0L
+                 require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes" && duration>start){"Check audio and start time"}
+              }finally{reader.release()}
+              p.copy(soundUri=uri.toString(),offsetMs=start)
+           }else p
+           db.writeBatch(db.timeline(p.id).map{it.copy(spoken=false)})
+           db.save(linked.copy(voice=lang,state="Audio paused"))
+        }
+        c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
+     }catch(e:Exception){c.message(e.message?:"Could not start")}
+     finally{onBusy("")}
+   }
+ }
+ val recording=rememberLauncherForActivityResult(StartActivityForResult()){res->
+    if(res.resultCode==Activity.RESULT_OK)res.data?.data?.let{transcribe(it)}
+ }
  val picker=rememberLauncherForActivityResult(StartActivityForResult()){res->
     val u=res.data?.data
     if(res.resultCode==Activity.RESULT_OK && u!=null)scope.launch{
       onBusy("VTT / SRT")
       try{
-        val n=withContext(Dispatchers.IO){attachCaptions(c,p,db,u)}
+        val n=withContext(Dispatchers.IO){attachCaptions(c,p,db,u,position?:0L)}
         c.message("✓  $n")
       }catch(e:Exception){c.message(e.message?:"Check file")}
       finally{onBusy("")}
     }
  }
  OutlinedButton({confirm=true},enabled=enabled){Text("Zoom · VTT / SRT")}
- OutlinedButton({rerun=true},enabled=enabled){Text(t("New transcript","تفريغ جديد"))}
+ OutlinedButton({rerun=true},enabled=enabled){Text(if(p.screen)t("Attach recording","ربط تسجيل")else t("New transcript","تفريغ جديد"))}
  if(confirm || rerun)AlertDialog(onDismissRequest={confirm=false;rerun=false},
-   title={Text(if(confirm)"Zoom · VTT / SRT" else t("New transcript","تفريغ جديد"))},
+   title={Text(if(confirm)"Zoom · VTT / SRT" else if(p.screen)t("Attach audio or video","ربط صوت أو فيديو") else t("New transcript","تفريغ جديد"))},
    text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
      if(rerun){
         SpokenLang(lang){lang=it}
         Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
-     }else Text(t("Choose a timed VTT or SRT file starting at the same time as this recording.",
+     }else if(!p.screen)Text(t("Choose a timed VTT or SRT file starting at the same time as this recording.",
               "اختر ملف VTT أو SRT بتوقيت يبدأ مع التسجيل نفسه."))
+     if(p.screen){
+        Text(t("Where does this capture begin in the file? Leave blank if both start together.",
+           "عند أي توقيت من الملف بدأ التقاط الشاشة؟ اتركه فارغاً إذا بدآ معاً."))
+        OutlinedTextField(offset,{offset=it.take(10)},singleLine=true,isError=position==null,
+           label={Text("MM:SS / HH:MM:SS")},placeholder={Text("00:00")})
+     }
      Text(t("Replaces existing speech and summaries. Your slides, OCR and notes stay unchanged.",
       "سيحلّ التفريغ الجديد محلّ التفريغ والخلاصة السابقين. تبقى الشرائح ونصوصها وملاحظاتك."))
    }},
@@ -96,18 +136,52 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
       if(confirm){confirm=false;picker.launch(localDocument())}
       else{
         rerun=false
-        scope.launch{
-          onBusy("Whisper")
-          try{
-             withContext(Dispatchers.IO){
-                db.writeBatch(db.timeline(p.id).map{it.copy(spoken=false)})
-                db.save(p.copy(voice=lang,state="Audio paused"))
-             }
-             c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
-          }catch(e:Exception){c.message(e.message?:"Could not start")}
-          finally{onBusy("")}
-        }
+        if(p.screen)recording.launch(localDocument().apply{
+           putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("video/*","audio/*","application/mp4"))
+        })else transcribe(null)
       }
-   },enabled=confirm || lang!="off"){Text(if(confirm)t("Choose file","اختيار ملف") else t("Transcribe","تفريغ"))}},
+   },enabled=(confirm || lang!="off") && (!p.screen || position!=null)){
+     Text(if(confirm || p.screen)t("Choose file","اختيار ملف") else t("Transcribe","تفريغ"))}},
    dismissButton={TextButton({confirm=false;rerun=false}){Text(t("Cancel","إلغاء"))}})
+}
+
+@Composable fun CaptionTools(p:Project,enabled:Boolean){
+ val c=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var open by rememberSaveable{mutableStateOf(false)}
+ var crop by rememberSaveable{mutableStateOf(false)}
+ var selection by rememberSaveable{mutableStateOf("")}
+ var lang by rememberSaveable{mutableStateOf(p.language)}
+ var removed by remember{mutableStateOf(false)}
+ val frames by produceState<List<java.io.File>?>(null,p.id,p.state){
+    value=withContext(Dispatchers.IO){c.stripFiles(p)}
+ }
+ val list=frames?:return
+ if(removed || list.isEmpty())return
+ var index by rememberSaveable{mutableIntStateOf(list.size/2)}
+ val file=list[index.coerceIn(list.indices)]
+ OutlinedButton({open=true},enabled=enabled){Text(t("Read captions","قراءة الترجمة"))}
+ if(crop)CropDialog({BitmapFactory.decodeFile(file.path)},selection,{crop=false}){v->selection=v;crop=false}
+ else if(open)AlertDialog(onDismissRequest={open=false},title={Text(t("On-screen captions","الترجمة على الشاشة"))},
+   text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+      Text(t("Find a sample with captions and crop to the caption lines. The same crop is used on all strips. Existing transcripts will be replaced. Strips are deleted on success.",
+         "اختر عيّنة تظهر فيها الترجمة، واقصصها حول السطور فقط. يُطبّق القص على كل العينات ويستبدل التفريغ السابق. تُحذف صور الشريط بعد النجاح."))
+      val bitmap by produceState<android.graphics.Bitmap?>(null,file,selection){
+         value=withContext(Dispatchers.IO){BitmapFactory.decodeFile(file.path)?.let{warp(it,selection.quad())}}
+      }
+      bitmap?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxWidth().heightIn(max=140.dp))}
+      if(list.size>1)Slider(index.toFloat(),{index=it.toInt()},valueRange=0f..list.lastIndex.toFloat())
+      OutlinedButton({crop=true}){Text(stamp(file.nameWithoutExtension.toLong())+" · "+t("Crop","تحديد السطور"))}
+      ReadingLang(lang){lang=it}
+      TextButton({open=false;scope.launch{
+         withContext(Dispatchers.IO){c.stripDir(p).deleteRecursively()}
+         removed=true
+      }}){Text(t("Delete caption strips","حذف صور الترجمة"))}
+   }},
+   confirmButton={Button({
+      open=false
+      c.startForegroundService(Intent(c,Processor::class.java).setAction("captions").putExtra("id",p.id)
+        .putExtra("lang",lang).putExtra("crop",selection))
+   },enabled=enabled){Text(t("Read","قراءة"))}},
+   dismissButton={TextButton({open=false}){Text(t("Cancel","إلغاء"))}})
 }

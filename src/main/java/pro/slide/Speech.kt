@@ -32,7 +32,7 @@ class Voice(c:Context,lang:String):AutoCloseable {
 
 fun Context.recording(p:Project)=File(folder(p.id),"playback.pcm")
 private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(Long,FloatArray)->Unit){
- if(p.live){
+ if(p.live && p.soundUri.isEmpty()){
     val origin=youtubeLink(p.uri)?.start?:0L
     RandomAccessFile(c.recording(p),"r").use{file->
        file.seek((((from-origin).coerceAtLeast(0)/p.speed)*16).toLong()*2)
@@ -50,7 +50,8 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
  val extractor=MediaExtractor()
  var decoder:MediaCodec?=null
  try{
-    extractor.setDataSource(c,Uri.parse(p.uri),null)
+    val origin=if(p.soundUri.isEmpty())0L else p.offsetMs
+    extractor.setDataSource(c,Uri.parse(p.soundUri.ifEmpty{p.uri}),null)
     val index=(0 until extractor.trackCount).firstOrNull{
        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true
     }?:error("No audio track")
@@ -59,7 +60,7 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
     val codec=MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
     decoder=codec
     codec.configure(fmt,null,null,0);codec.start()
-    extractor.seekTo(from*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    extractor.seekTo((origin+from)*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
     val info=MediaCodec.BufferInfo()
     var end=false;var stalled=0;var resampler:VoiceResampler?=null;var lastRate=0
     while(keep()){
@@ -76,7 +77,8 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
       if(i<0){check(++stalled<1300){"Audio decoder timeout"};continue}
       stalled=0
       try{
-        if(info.size>0 && info.presentationTimeUs>=from*1000){
+        if(p.screen && info.presentationTimeUs>=(origin+p.duration)*1000)break
+        if(info.size>0 && info.presentationTimeUs>=(from+origin)*1000){
            val rate=fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
            val channels=fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
            val encoding=fmt.getInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT)
@@ -92,7 +94,7 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
              repeat(channels){mono+=if(fp)buf.float else buf.short/32768f}
              samples[count++]=mono/channels
            }
-           receive(info.presentationTimeUs/1000,resampler!!.convert(samples))
+           receive(info.presentationTimeUs/1000-origin,resampler!!.convert(samples))
         }
         if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
       }finally{codec.releaseOutputBuffer(i,false)}

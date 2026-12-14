@@ -8,12 +8,12 @@ android {
  namespace 'pro.slide'
  compileSdk 35
  defaultConfig {
-   applicationId 'pro.slide.extract.studio'
+   applicationId 'pro.slide.extract.lecture'
    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
    minSdk 29
    targetSdk 35
-   versionCode 3
-   versionName '0.3.0'
+   versionCode 4
+   versionName '0.4.0'
    ndk { if (project.hasProperty("phone")) abiFilters "arm64-v8a"
          else abiFilters "arm64-v8a","x86_64" }
  }

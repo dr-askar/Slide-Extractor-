@@ -103,6 +103,17 @@ class Reader(c:Context,lang:String):AutoCloseable {
           quality=fixed.map{it.optInt(5,chosen.quality)}.average().toInt())
    }finally{enhanced.recycle()}
  }
+ fun caption(b:Bitmap):String{
+   if(b.width<24 || b.height<8)return ""
+   val factor=minOf(2.0,1440.0/maxOf(b.width,b.height))
+   val enhanced=prepareText(b,(b.width*factor).toInt(),(b.height*factor).toInt())
+   try{
+      engine.pageSegMode=TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+      engine.setImage(enhanced)
+      val text=engine.utF8Text.orEmpty().trim()
+      return if(engine.meanConfidence()>=43 && text.count{it.isLetter()}>1)text.take(1500)else ""
+   }finally{engine.clear();enhanced.recycle()}
+ }
  private fun pass(b:Bitmap,s:Slide,factor:Float,mode:Int):Slide {
    engine.pageSegMode=mode
    engine.setImage(b)
@@ -176,6 +187,12 @@ class Processor:Service(){
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
+           if(i?.action=="captions"){
+              require(p.screen && p.captions)
+              readStrips(this@Processor,p,db,i.getStringExtra("crop").orEmpty(),i.getStringExtra("lang")?:p.language,
+                 {!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){nm.notify(23,notification(it))}
+              return@launch
+           }
            if(i?.action!="speech"){
               if(p.audioOnly) audioSections(this@Processor,p,db)
               else {
@@ -282,9 +299,10 @@ class Processor:Service(){
          val panel=if(auto && motion.left==0 && motion.right==W)panel(a,aspect)else full
          // Analyze the same area that will be read and exported. Leave a small
          // inset so a one-pixel player border doesn't count as new content.
-         val r=if(panel==full)motion else motion.copy(
+         val area=if(panel==full)motion else motion.copy(
              left=(panel[0]*W).toInt()+3, right=(panel[2]*W).toInt()-3,
              top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
+         val r=if(p.screen && p.captions)captionRegion(area) else area
          val empty=p.live && a.count{it>35}<N/250
          val d=if(empty)null else gate.offer(a,ms,r)
          if(d!=null){
@@ -315,10 +333,14 @@ class Processor:Service(){
          if(thermal>=PowerManager.THERMAL_STATUS_MODERATE)Thread.sleep(65)
          if(gate.probing)180L else 500L
       }
-      if(p.live)capture(this,requireNotNull(consent),p,::keep,accept)
+      if(p.live)tail=capture(this,requireNotNull(consent),p,::keep,accept)
       else decode(this,p,::keep,accept)
       finish()
       if(p.live){
+         if(p.screen && prior==null && tail>0 && (recording(p).length()>=8000 || stripFiles(p).isNotEmpty())){
+            audioSections(this,saved.copy(duration=tail,audioOnly=true,ocr=false),db)
+            return
+         }
          db.save(saved.copy(pos=tail,duration=tail,state=if(prior==null)"No visible slides" else "Complete"))
          return
       }

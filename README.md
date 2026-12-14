@@ -1,10 +1,24 @@
-# SlideExtract Study 0.3
+# SlideExtract Study 0.4
 
 Early Android prototype for turning local lecture videos into study material. Kotlin, Compose Material 3, Room FTS4, MediaCodec, Tesseract and PDFBox. English and Arabic interface. Android 10+, 64-bit ARM or x86.
 
-## الإصدار 0.3
+## الإصدار 0.4
 
-نسخة مستقلة عن التطبيق السابق، لا تنتقل المشاريع القديمة تلقائياً. من خيار زوم أو صوت حمّل تسجيلاً محفوظاً بصيغة MP4 مع الشرائح أو M4A للصوت وحده. إذا توفر لديك نص موقّت من نفس التسجيل، اختر Zoom · VTT / SRT بعد الاستخراج. بإمكانك إيقاف التفريغ الآلي عند التحضير لتكتفي بالنص الموقّت. التطبيق لا يسجل الاجتماع المباشر. اختر لغات النص الظاهر في الشريحة، ثم فعّل تفريغ الصوت وحدّد لغة المحاضر إن كنت تعرفها. افتح الشريحة بعد التحليل للاختيار بين الصورة والخلاصة والتفريغ. الخلاصة تنتقي جملاً من التفريغ الآلي، وقد تخطئ في أرقام أو كلمات طبية. خيار PDF + Notes يضع الخلاصة بجانب الشريحة، وMarkdown يحتوي التفريغ. يمكن استيراد عدة لقطات شاشة دفعة واحدة وتصحيح القص التلقائي من كل شريحة.
+افتح المحاضرة في زوم أو أي تطبيق ثم اختر **مباشر · زوم أو أي تطبيق**. اختر نافذة المحاضرة من شاشة المشاركة في أندرويد إن أمكن. عند مشاركة الشاشة كاملة قد تظهر الرسائل الخاصة. ابدأ بإذن، وأوقف المشاركة من إشعار التطبيق أو مؤشر النظام. يبدأ الالتقاط بعد ٣٫٥ ثوانٍ ويتطلب محتوى غير محمي. يحفظ التطبيق الشرائح المستقرة وتوقيتها، ولا يحفظ فيديو كاملاً.
+
+الشرائح وحدها هي الخيار الافتراضي. عند اختيار صوت الوسائط حدّد تطبيق الصوت نفسه. صوت المكالمات محجوب عادةً في زوم. لا يستخدم التطبيق الميكروفون. إذا ظهرت الترجمة فعّل خيار الشرائح والترجمة واجعل الترجمة في الربع السفلي من الشاشة. اختر بعد الإيقاف «قراءة الترجمة» ثم اسحب المؤشر لاختيار عيّنة وحدّد سطورها. هذا تعرّف ضوئي على السطور الظاهرة وقد يخطئ أو يفوّت بعض الكلام. إذا توفر لديك تسجيل صوتي أو ملف موقّت بعد اللقاء يمكنك ربطه بالشرائح وضبط وقت البداية.
+
+هذا الإصدار التجريبي مستقل عن 0.3 ولا ينقل المشاريع تلقائياً.
+
+## Screen lectures
+
+Screen mode does not require a YouTube URL. Use a single application window if offered by Android, or switch to the lecture immediately after approving full-display sharing. Use only material you are allowed to capture. Each session uses a fresh MediaProjection grant. Rotation and app resizing use the existing virtual display. Stable frames are sampled for up to four hours, without recording a continuous video. Protected content may be blank. On older Android versions a full display capture can include other apps and notifications.
+
+Audio is off by default. Optional playback capture is filtered to the UID of the selected launcher app and Android's eligible media usages. The system chooses the video window independently. Select the same app for both. Device policy, the source app and Android communication audio restrictions can result in silence. If so, continue with the extracted slides. No microphone, accessibility service or call audio source is used.
+
+For meetings with permission to capture visible subtitles, enable captions in the meeting and place them in the bottom quarter. The optional caption mode ignores that band during slide comparisons. It samples changed strips at most once per 1.5 seconds, up to 300 MB with a 150 MB space reserve. After the session, select a representative sample, crop around the words and read them. Captions are approximate and rapid changes can be missed. Private temporary strips are removed after successful OCR, manual strip deletion or project deletion. This mode does not request audio permission. It does not activate or provide a captioning service for the source app.
+
+To align a separate local M4A, MP4, VTT or SRT with a screen session, enter the position of the first shared frame on the external recording's clock. For example, enter 12:30 if the first shared frame is 12 minutes and 30 seconds into the recording. Keep the original media available. The app clips to the captured interval. The clocks can drift after pauses.
 
 ## Study features
 
@@ -14,7 +28,7 @@ For a local lecture, turn on transcription before extraction. Audio runs in a se
 
 ## Zoom and speech accuracy
 
-Import an authorized local MP4 or M4A via Zoom / Audio. Audio-only files have 90-second chapters. To use existing captions, turn speech off during extraction and attach a UTF-8 VTT or SRT with the same time origin afterwards. Cue start times determine placement. An import replaces transcripts and summaries. A new transcript can also be requested for a previously processed local recording. TXT preserves chronological timestamps. This app does not record live Zoom calls.
+Import an authorized local MP4 or M4A via Zoom / Audio. Audio-only files have 90-second chapters. To use existing captions, turn speech off during extraction and attach a UTF-8 VTT or SRT with the same time origin afterwards. Cue start times determine placement. An import replaces transcripts and summaries. A new transcript can also be requested for a previously processed local recording. TXT preserves chronological timestamps. Live mode captures permitted visible slides and optional visible captions. It does not capture call audio.
 
 Whisper Base is included. To try the larger multilingual Small model run `bash small-pack.sh` on a build machine, transfer `build/Whisper-Small-Offline.zip` to the phone and select Install Small on the library screen. No need to unzip it. The app verifies the three model files against pinned SHA-256 digests. Leave at least 430 MB of free space. Switch back to Base for lower memory use. Existing projects are unchanged until you request a new transcript.
 
@@ -62,6 +76,6 @@ This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallbac
 
 Tesseract4Android, Tesseract language data and PDFBox use Apache 2.0. The DejaVu font license and Apache license are included under src/main/assets. See the upstream projects for dependency notices.
 
-Run `bash fixture.sh` before `gradle connectedDebugAndroidTest`. CI additionally builds a test-only Small pack to verify installation, model loading and transcription of simulated player audio. Set `TEST_SMALL=true` to include that large fixture locally. Capturing a real third-party window requires manual consent and is outside this test.
+Run `bash fixture.sh` before `gradle connectedDebugAndroidTest`. CI additionally builds a test-only Small pack to verify installation, model loading and transcription of simulated player audio. Set `TEST_SMALL=true` to include that large fixture locally. A CI-only emulator test opens the app, exercises the system consent UI, displays synthetic static slides, stops sharing and checks the resulting files. Real third-party apps and protected meetings are not part of this test.
 
 For a smaller ARM64-only package run `gradle -Pphone assembleDebug`. Use the default build for x86_64 emulator tests.

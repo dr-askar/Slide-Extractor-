@@ -14,7 +14,10 @@ data class Project(
  val camera:Boolean=false, val language:String="eng+ara",
  @ColumnInfo(defaultValue="1.0") val speed:Float=1f,
  @ColumnInfo(defaultValue="''") val source:String="", val voice:String="off",
- @ColumnInfo(defaultValue="0") val audioOnly:Boolean=false
+ @ColumnInfo(defaultValue="0") val audioOnly:Boolean=false,
+ @ColumnInfo(defaultValue="0") val captions:Boolean=false,
+ @ColumnInfo(defaultValue="''") val soundUri:String="",
+ @ColumnInfo(defaultValue="0") val offsetMs:Long=0
 )
 
 @Entity(indices=[Index(value=["project","time"],unique=true)])
@@ -70,7 +73,7 @@ abstract class Store {
  }
 }
 
-@Database(entities=[Project::class,Slide::class,Words::class],version=4,exportSchema=false)
+@Database(entities=[Project::class,Slide::class,Words::class],version=5,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun store():Store
  companion object {
@@ -93,6 +96,12 @@ abstract class Library:RoomDatabase(){
         override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
            db.execSQL("ALTER TABLE Project ADD COLUMN audioOnly INTEGER NOT NULL DEFAULT 0")
            db.execSQL("ALTER TABLE Slide ADD COLUMN repeatOf INTEGER NOT NULL DEFAULT 0")
+        }
+       },object:androidx.room.migration.Migration(4,5){
+        override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
+           db.execSQL("ALTER TABLE Project ADD COLUMN captions INTEGER NOT NULL DEFAULT 0")
+           db.execSQL("ALTER TABLE Project ADD COLUMN soundUri TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Project ADD COLUMN offsetMs INTEGER NOT NULL DEFAULT 0")
         }
        }).build().also{instance=it}
   }).store()

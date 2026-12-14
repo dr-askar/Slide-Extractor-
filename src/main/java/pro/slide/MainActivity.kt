@@ -85,6 +85,7 @@ private fun Home(language:()->Unit){
  var importing by remember{mutableStateOf(false)}
  val initial=remember{(c as Activity).intent.takeIf{it.action==Intent.ACTION_SEND}?.getStringExtra(Intent.EXTRA_TEXT)}
  val permissionForCapture=rememberLauncherForActivityResult(RequestPermission()){ }
+ var showScreen by rememberSaveable{mutableStateOf(false)}
  var showLink by rememberSaveable{mutableStateOf(initial!=null)}
  var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
  var ocrLang by rememberSaveable{mutableStateOf("eng+ara")}
@@ -153,10 +154,11 @@ private fun Home(language:()->Unit){
        putExtra(Intent.EXTRA_LOCAL_ONLY,true)
     })
  }
- LaunchedEffect(showLink){
-    if(showLink && Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+ LaunchedEffect(showLink,showScreen){
+    if((showLink || showScreen) && Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
        permissionForCapture.launch(android.Manifest.permission.POST_NOTIFICATIONS)
  }
+ if(showScreen)ScreenDialog(db,{showScreen=false}){project->id=project;showScreen=false}
  if(showLink)AlertDialog(onDismissRequest={showLink=false},title={Text("YouTube")},text={
    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
      OutlinedTextField(link,{link=it.take(8192)},label={Text(t("Lecture link","رابط المحاضرة"))},
@@ -198,6 +200,10 @@ private fun Home(language:()->Unit){
         Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
           Text(t("ON DEVICE   /   OFFLINE","محلي بالكامل   /   دون إنترنت"),color=mint,fontSize=12.sp,fontWeight=FontWeight.Bold)
           Text(t("From lecture to study notes","من المحاضرة إلى المراجعة"),fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold)
+          Button(onClick={showScreen=true},enabled=!importing && active==null,modifier=Modifier.fillMaxWidth(),
+             colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
+             Text(t("Live · Zoom or any app","مباشر · زوم أو أي تطبيق"),fontWeight=FontWeight.Bold)
+          }
           Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Button(enabled=!importing,onClick={choose("")},colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
                Text(t("＋ Video","＋ فيديو"))
@@ -205,7 +211,7 @@ private fun Home(language:()->Unit){
             OutlinedButton(onClick={showLink=true}){Text("YouTube ↗",color=Color.White)}
           }
           OutlinedButton(onClick={choose("",true)},enabled=!importing){
-             Text(t("＋ Zoom / Audio · MP4, M4A","＋ زوم أو صوت · MP4، M4A"),color=mint)
+             Text(t("＋ Recording · MP4, M4A","＋ تسجيل محفوظ · MP4، M4A"),color=mint)
           }
           TextButton({askPhotos=true},enabled=!importing && active==null){Text(t("＋ Screenshots · auto crop","＋ لقطات شاشة · قص تلقائي"),color=mint)}
         }
@@ -242,6 +248,9 @@ private fun Home(language:()->Unit){
  val scope=rememberCoroutineScope()
  val slides by remember{db.slides(p.id)}.collectAsState(emptyList())
  val running=active==p.id
+ val missingAudio by produceState(false,p.voice,p.state,running,p.soundUri){
+    value=if(running || p.playbackPackage==null)false else withContext(Dispatchers.IO){c.recording(p).length()<8000}
+ }
  val reading=slides.any{!it.hidden && it.quality<0}
  var detail by rememberSaveable{mutableLongStateOf(-1)}
  var hidden by rememberSaveable{mutableStateOf(false)}
@@ -349,18 +358,25 @@ private fun Home(language:()->Unit){
      }
      return@Column
    }else{
+     if(missingAudio && slides.none{it.spoken} && p.duration>0)
+       Text(t("No permitted playback audio detected. Use a recording or timed captions.",
+          "لم يصل صوت وسائط مسموح. يمكنك ربط تسجيل أو ملف ترجمة موقّت."),style=MaterialTheme.typography.bodySmall)
+     if(p.screen && slides.isEmpty() && p.state=="No visible slides")
+       Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         if(reading && p.live)Button({
            c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
         },enabled=active==null){Text(t("Finish reading slides","أكمل قراءة الشرائح"))}
-        if(!reading && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
+        if(!reading && p.screen && p.captions && slides.any{!it.hidden})
+           CaptionTools(p,active==null)
+        if(!reading && !missingAudio && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
           Button({
-            if(p.live && c.recording(p).length()<8000)c.message("YouTube audio unavailable · الصوت غير متاح")
+            if(p.playbackPackage!=null && c.recording(p).length()<8000)c.message("Audio unavailable · الصوت غير متاح")
             else c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
-        if(!p.photos && !p.live && p.pos>=p.duration && slides.any{!it.hidden})
+        if(!reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
         if(!reading && slides.any{!it.hidden})Format.entries.filter{
           when{

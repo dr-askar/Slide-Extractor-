@@ -115,10 +115,11 @@ import kotlin.math.*
    Row(verticalAlignment=Alignment.CenterVertically){
      TextButton({close()}){Text(t("‹ Grid","الشرائح"))}
      Text(stamp(s.time),Modifier.weight(1f))
-     if(!p.photos)FilledTonalButton({if(p.live)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else if(p.audioOnly)t("▶ Play","▶ استماع")else t("▶ Video","▶ الفيديو"))}
+     if(!p.photos && (!p.screen || p.soundUri.isNotEmpty()))FilledTonalButton({if(p.live && !p.screen)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else if(p.audioOnly||p.screen)t("▶ Play","▶ استماع")else t("▶ Video","▶ الفيديو"))}
    }
    if(!p.live && p.source.isNotBlank())TextButton({youtubeLink(p.source)?.let{c.openLecture(it,s.time+it.start)}}){Text("YouTube ↗")}
-   if(play)Movie(p,s.time)else StudyPane(s.withRepeats(all))
+   if(play && p.screen)Movie(p.copy(uri=p.soundUri),s.time+p.offsetMs)
+   else if(play)Movie(p,s.time)else StudyPane(s.withRepeats(all))
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    Row(Modifier.horizontalScroll(rememberScrollState())){
      if(s.spoken)TextButton({speechEdit=s.transcript},enabled=!busy){Text(t("Correct transcript","تصحيح التفريغ"))}

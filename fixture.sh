@@ -12,3 +12,6 @@ fi
 # A dark multilingual slide with an Arabic line that page-level OCR can skip.
 face="drawtext=fontfile=src/main/assets/DejaVuSans.ttf:fontsize=46:fontcolor=0xd5d9dc:x=(w-text_w)/2"
 ffmpeg -v error -y -f lavfi -i "color=c=0x252832:s=1320x690:d=1:r=1" -vf "$face:text='العين اليمنى وفحص الشبكية':text_shaping=1:y=70,$face:text='ضغط العين قبل الفحص':text_shaping=1:y=180,$face:text='Retinal nerve fiber layer':y=290,$face:text='IOP 18 mmHg     OCT     RNFL':y=400,$face:text='Netzhaut und Makula':y=510" -frames:v 1 -threads 1 src/androidTest/assets/mixed.png
+if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+  printf "CI only" >src/androidTest/assets/ci-emulator
+fi
