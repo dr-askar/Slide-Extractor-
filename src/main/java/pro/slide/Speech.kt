@@ -100,18 +100,40 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
  }finally{decoder?.release();extractor.release()}
 }
 
+// Assign everything said during an incremental reveal to the final slide.
+// Keep the original frame timestamp in Room for exact video seeking.
+fun chapterStarts(list:List<Slide>,builds:List<Long>):List<Long>{
+ var next=0
+ return list.map{s->
+    val first=builds.getOrNull(next)
+    while(next<builds.size && builds[next]<s.time)next++
+    minOf(first?:s.time,s.time)
+ }
+}
+
 fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit){
  val list=db.timeline(p.id)
  if(list.isEmpty())return
  var i=list.indexOfFirst{!it.spoken}
  if(i<0)return
- val from=if(i==0)0L else (list[i].time-650).coerceAtLeast(0)
+ val starts=chapterStarts(list,db.buildTimes(p.id))
+ val from=if(i==0)0L else (starts[i]-420).coerceAtLeast(0)
  val power=c.getSystemService(PowerManager::class.java)
  var total=0L
  var text=""
  var interrupted=false
+ var quiet=0
+ var checked=0L
+ val battery=c.getSystemService(android.os.BatteryManager::class.java)
  fun allowed():Boolean{
-    if(!keep() || power.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE)interrupted=true
+    if(!keep())interrupted=true
+    val now=android.os.SystemClock.elapsedRealtime()
+    if(now-checked>1000){
+       checked=now
+       if(power.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE ||
+          (!battery.isCharging && battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..12))
+          interrupted=true
+    }
     return !interrupted
  }
  val model=if(c.qualitySpeech())"Whisper Small" else "Whisper Base"
@@ -132,9 +154,11 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
        if(i<list.size)progress("$model · "+(i+1)+" / "+list.size)
     }
     audioTrack(c,p,from,::allowed){at,samples->
-       // Give the current utterance a short grace period for a quiet boundary.
-       while(i<list.lastIndex && at>=list[i+1].time-650 && allowed()){
-          if(at<list[i+1].time && samples.any{abs(it)>.025f})break
+       // Wait for a sustained lull around the visual boundary. A single
+       // quiet AAC packet may just be a consonant. Never drop a packet.
+       if(samples.any{abs(it)>.019f})quiet=0 else quiet=(quiet+samples.size).coerceAtMost(16000)
+       while(i<list.lastIndex && at>=starts[i+1]-420 && allowed()){
+          if(at<starts[i+1]+360 && quiet<1600)break
           complete()
        }
        total+=samples.size

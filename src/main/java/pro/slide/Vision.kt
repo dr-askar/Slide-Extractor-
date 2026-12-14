@@ -46,6 +46,10 @@ fun compare(a:IntArray,b:IntArray,r:Region=Region()):Diff {
 
 class Layout {
  private val motion=DoubleArray(64)
+ // A brief pause in the speaker's motion should not reveal a different
+ // portrait to the gate. Reset immediately on a large layout switch.
+ private val hold=IntArray(64)
+ private var panelHold=0
  private var last:IntArray?=null
  private var ticks=0
  private var bounds=Region()
@@ -59,7 +63,7 @@ class Layout {
       diff[(i/W*8/H)*8+i%W*8/W]++; moved++
    }
    if(moved>N*.35){
-     motion.fill(0.0); ticks=0; bounds=Region()
+     motion.fill(0.0);hold.fill(0);panelHold=0;ticks=0;bounds=Region()
      return bounds
    }
    for(i in motion.indices) motion[i]=motion[i]*.80+if(diff[i]>24) .20 else 0.0
@@ -68,8 +72,9 @@ class Layout {
    var mask=0L
    for(i in motion.indices){
       val x=i%8; val y=i/8
-      if((x<2||x>=6)&&(y<2||y>=6)&&motion[i]>.47)
-          mask=mask or (1L shl i)
+      if((x<2||x>=6)&&(y<2||y>=6)&&motion[i]>.47)hold[i]=26
+      else if(hold[i]>0)hold[i]--
+      if(hold[i]>0)mask=mask or (1L shl i)
    }
    fun border(range:IntRange):Int? {
      var best=0; var result:Int?=null
@@ -82,10 +87,12 @@ class Layout {
    }
    val l=(0..7).count{motion[it*8]>.36 || motion[it*8+1]>.36}
    val r=(0..7).count{motion[it*8+7]>.36 || motion[it*8+6]>.36}
+   if(l>=5 && r<3 || r>=5 && l<3)panelHold=22
+   else if(panelHold>0)panelHold--
    bounds=when{
       l>=5 && r<3 -> Region(border(48..124)?:0,W,mask)
       r>=5 && l<3 -> Region(0,border(196..272)?:W,mask)
-      l==0 && r==0 -> Region(mask=mask)
+      l==0 && r==0 && panelHold==0 -> Region(mask=mask)
       else -> bounds.copy(mask=mask)
    }
    return bounds

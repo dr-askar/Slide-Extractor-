@@ -42,6 +42,8 @@ abstract class Store {
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY rank") abstract fun slides(id:Long):Flow<List<Slide>>
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY time DESC LIMIT 1") abstract fun last(id:Long):Slide?
  @Query("SELECT * FROM Slide WHERE project=:id AND (hidden=0 OR repeatOf>0) ORDER BY time") abstract fun timeline(id:Long):List<Slide>
+ @Query("SELECT time FROM Slide WHERE project=:id AND hidden=1 AND flag='Build step' ORDER BY time") abstract fun buildTimes(id:Long):List<Long>
+ @Query("SELECT count(*) FROM Slide WHERE project=:id AND quality<0 AND hidden=0") abstract fun pendingOcr(id:Long):Int
  @Query("SELECT rowid FROM Words WHERE Words MATCH :q") abstract fun matches(q:String):List<Long>
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun put(s:Slide):Long
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun index(w:Words)

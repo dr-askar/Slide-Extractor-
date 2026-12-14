@@ -41,6 +41,7 @@ import kotlin.math.*
  val scope=rememberCoroutineScope()
  val c=LocalContext.current
  var play by remember{mutableStateOf(false)}
+ var speechEdit by remember{mutableStateOf<String?>(null)}
  var crop by remember{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
  var ocr by rememberSaveable{mutableStateOf(false)}
@@ -57,6 +58,20 @@ import kotlin.math.*
      catch(e:Exception){c.message(e.message?:"Edit failed")}
      finally{busy=false}
    }
+ }
+ speechEdit?.let{value->
+    AlertDialog(onDismissRequest={speechEdit=null},
+      title={Text(t("Correct transcript","تصحيح التفريغ")+" · "+stamp(s.time))},
+      text={Column{
+         Text(t("Edits this occurrence and refreshes its key sentences.","يعدّل هذا المقطع ويحدّث خلاصته."),style=MaterialTheme.typography.bodySmall)
+         OutlinedTextField(value,{if(it.length<=200000)speechEdit=it},Modifier.fillMaxWidth(),minLines=4,maxLines=12,
+            textStyle=MaterialTheme.typography.bodyMedium.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Content))
+      }},
+      dismissButton={TextButton({speechEdit=null}){Text(t("Cancel","إلغاء"))}},
+      confirmButton={Button({
+         speechEdit=null
+         edit{db.write(s.copy(transcript=value.trim(),summary=highlights(value,s.text),spoken=true,note=note))}
+      },enabled=!busy && value.trim()!=s.transcript){Text(t("Save","حفظ"))}})
  }
  if(ocr)AlertDialog(onDismissRequest={ocr=false},
     title={Text(t("Read again","إعادة قراءة الشريحة"))},
@@ -106,6 +121,7 @@ import kotlin.math.*
    if(play)Movie(p,s.time)else StudyPane(s.withRepeats(all))
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    Row(Modifier.horizontalScroll(rememberScrollState())){
+     if(s.spoken)TextButton({speechEdit=s.transcript},enabled=!busy){Text(t("Correct transcript","تصحيح التفريغ"))}
      if(!p.audioOnly)TextButton({crop=true}){Text(t("Crop","قصّ"))}
      if(!p.audioOnly)TextButton({ocr=true},enabled=!busy){Text(t("Read again","إعادة القراءة"))}
      if(pos>0)TextButton({edit{db.swap(s,visible[pos-1])}}){Text(t("Earlier","تقديم"))}

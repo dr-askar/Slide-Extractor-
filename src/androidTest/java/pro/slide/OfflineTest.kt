@@ -91,6 +91,34 @@ class OfflineTest {
    assertTrue(text.readText().contains("[00:00:00]\nالعين OCT"))
    db.clear(p.id);db.remove(p.id);c.folder(p.id).deleteRecursively()
  }
+ @Test fun capturedFramesAndResume(){
+   val c=InstrumentationRegistry.getInstrumentation().targetContext
+   val p=Project(uri="https://www.youtube.com/watch?v=abcdefgh_12",title="Playback",duration=12000,language="eng")
+   val db=Library.of(c)
+   db.save(p)
+   val image=Bitmap.createBitmap(900,506,Bitmap.Config.ARGB_8888)
+   val canvas=Canvas(image)
+   val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=54f}
+   for(i in 0..2){
+      canvas.drawColor(Color.WHITE)
+      canvas.drawText("Retina Lecture",66f,112f,paint)
+      canvas.drawText(if(i==1)"Macula 30" else "Glaucoma 18",66f,250f,paint)
+      val f=File(c.folder(p.id),"slide-$i.jpg")
+      storeImage(image,f)
+      db.write(Slide(project=p.id,time=i*4000L,path=f.path,quality=-1))
+   }
+   image.recycle()
+   var ticks=0
+   readCaptured(c,p,db,{ticks++==0}){}
+   assertEquals(2,db.pendingOcr(p.id))
+   readCaptured(c,p,db,{true}){}
+   assertEquals(0,db.pendingOcr(p.id))
+   hideRepeats(db,p.id)
+   val timeline=db.timeline(p.id)
+   assertEquals(2,timeline.count{!it.hidden})
+   assertEquals(timeline.first().id,timeline.last().repeatOf)
+   db.clear(p.id);db.remove(p.id);c.folder(p.id).deleteRecursively()
+ }
  @Test fun lowContrastText(){
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     val b=Bitmap.createBitmap(800,450,Bitmap.Config.ARGB_8888)
@@ -105,6 +133,41 @@ class OfflineTest {
        assertTrue(s.boxes.length>4)
     }
     b.recycle()
+ }
+ @Test fun optionalPackAndPlayback(){
+    val inst=InstrumentationRegistry.getInstrumentation()
+    val c=inst.targetContext
+    val name="Whisper-Small-Offline.zip"
+    org.junit.Assume.assumeTrue(inst.context.assets.list("").orEmpty().contains(name))
+    val pack=File(c.cacheDir,name)
+    val db=Library.of(c)
+    val p=Project(uri="https://www.youtube.com/watch?v=abcdefgh_12",title="Playback",duration=6800,voice="en")
+    val pref=c.getSharedPreferences("speech",0)
+    val wasInstalled=c.smallInstalled()
+    val old=pref.getBoolean("quality",true)
+    try{
+       inst.context.assets.open(name).use{input->pack.outputStream().use{input.copyTo(it)}}
+       installPack(c,Uri.fromFile(pack)){}
+       pref.edit().putBoolean("quality",true).commit()
+       assertTrue(c.qualitySpeech())
+       pack.delete()
+       val wav=inst.context.assets.open("voice.wav").use{it.readBytes()}
+       // Native 16 kHz PCM in the same format as permitted playback capture.
+       val start=wav.toString(Charsets.ISO_8859_1).indexOf("data")+8
+       assertTrue(start>=12)
+       c.recording(p).outputStream().use{it.write(wav,start,wav.size-start)}
+       db.save(p)
+       db.write(Slide(project=p.id,time=0,path="unused"))
+       speech(c,p,db,{true}){}
+       val text=db.last(p.id)!!.transcript
+       assertTrue(text,text.contains("yellow",true) || text.contains("night",true))
+       assertFalse(c.recording(p).exists())
+    }finally{
+       db.clear(p.id);db.remove(p.id);c.folder(p.id).deleteRecursively()
+       if(!wasInstalled)c.smallDir().deleteRecursively()
+       pref.edit().putBoolean("quality",old).commit()
+       pack.delete()
+    }
  }
  @Test fun germanScreenshot(){
     val c=InstrumentationRegistry.getInstrumentation().targetContext

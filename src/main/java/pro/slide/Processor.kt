@@ -99,7 +99,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
          }while(it.next(level))
        } finally {it.delete()}
      }
-     return s.copy(text=text,boxes=lines.toString(),quality=engine.meanConfidence())
+     return s.copy(text=text,boxes=lines.toString(),quality=engine.meanConfidence().coerceIn(0,100))
    } finally {engine.clear()}
  }
  override fun close(){engine.recycle()}
@@ -155,7 +155,18 @@ class Processor:Service(){
            if(i?.action!="speech"){
               if(p.audioOnly) audioSections(this@Processor,p,db)
               else {
-                 process(p,db,consent)
+                 if(i?.action!="read")process(p,db,consent)
+                 val captured=db.project(id)?:return@launch
+                 if(captured.live && captured.ocr && db.pendingOcr(id)>0){
+                    liveMode=false
+                    pause=false
+                    val message=notification("Reading captured slides")
+                    startForeground(23,message,if(Build.VERSION.SDK_INT>=35)
+                       ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                    readCaptured(this@Processor,captured,db,{!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){
+                       nm.notify(23,notification(it))
+                    }
+                 }
                  if(db.project(id)?.state=="Complete") hideRepeats(db,id)
               }
            }
@@ -223,7 +234,7 @@ class Processor:Service(){
       }
       return !pause
    }
-   (if(p.ocr) Reader(this,p.language) else null).use{reader->
+   (if(p.ocr && !p.live) Reader(this,p.language) else null).use{reader->
       fun finish(){
          var s=active?:return
          if(reader!=null){
@@ -231,7 +242,7 @@ class Processor:Service(){
             try{s=reader.scan(b,s)}finally{b.recycle()}
          }
          val old=prior
-         val merge=p.collapse && old!=null && buildAllowed(old.text,s.text,pending!!)
+         val merge=reader!=null && p.collapse && old!=null && buildAllowed(old.text,s.text,pending!!)
          if(merge) s=s.copy(flag="Final build")
          saved=saved.copy(pos=s.time+1)
          prior=db.commit(saved,s,if(merge)old?.copy(hidden=true,flag="Build step") else null)
@@ -256,7 +267,7 @@ class Processor:Service(){
             finish()
             pending=d
             best=-1.0
-            active=Slide(project=p.id,time=gate.startedAt,path=File(dir,"$ms.jpg").path,
+            active=Slide(project=p.id,time=gate.startedAt,quality=if(p.live && p.ocr)-1 else 100,path=File(dir,"$ms.jpg").path,
               crop=if(manual!=full)manual.joinToString(",") else if(panel!=full)panel.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
                  r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
               flag=if(panel!=full||r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")

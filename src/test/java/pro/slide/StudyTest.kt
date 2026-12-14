@@ -55,6 +55,22 @@ class StudyTest {
    assertTrue(out.all{it.spoken})
    assertThrows(IllegalArgumentException::class.java){alignCaptions(listOf(slide),900,c)}
  }
+ @Test fun stayMaskedUntilLayoutSwitch(){
+    val l=Layout()
+    val a=page()
+    val b=page().apply{for(y in 160..175)for(x in 283..315)this[y*W+x]=0}
+    repeat(8){l.read(if(it%2==0)a else b)}
+    repeat(12){assertFalse(l.read(b).active(310,170))}
+    assertTrue(l.read(IntArray(N){0}).active(310,170))
+ }
+ @Test fun buildsKeepTheirAudio(){
+    val list=listOf(slide,slide.copy(id=2,time=40000),slide.copy(id=3,time=70000))
+    val builds=listOf(15000L,23000L,50000L)
+    assertEquals(listOf(0L,15000L,50000L),chapterStarts(list,builds))
+    val result=alignCaptions(list,78000,listOf(Caption(16000,22000,"Topic")),builds)
+    assertEquals("Topic",result[1].transcript)
+    assertEquals(40000L,result[1].time)
+ }
  @Test fun srt(){
    val s="1\n01:13:46,350 --> 01:13:49,200\nHello\nworld"
    assertEquals(Caption(4426350,4429200,"Hello world"),captions(s).single())

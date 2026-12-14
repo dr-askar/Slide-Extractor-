@@ -13,3 +13,4 @@ libs/*.aar
 src/main/assets/speech/
 src/androidTest/assets/*.wav
 src/androidTest/assets/*.m4a
+src/androidTest/assets/*.zip

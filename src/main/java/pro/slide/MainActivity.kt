@@ -170,8 +170,8 @@ private fun Home(language:()->Unit){
      }
      ReadingLang(ocrLang){ocrLang=it}
      SpokenLang(voice){voice=it}
-     if(voice!="off")Text(t("Android requires audio permission. Only permitted YouTube app playback is captured, never the microphone. A private audio file stays until transcription or deletion. Tap Transcribe after stopping.",
-       "إذن الصوت مطلوب لأخذ الصوت المسموح من تطبيق يوتيوب فقط، دون الميكروفون. يُحفظ الصوت محلياً لحين التفريغ أو الحذف. اضغط تفريغ بعد إيقاف المشاركة."),style=MaterialTheme.typography.bodySmall)
+     if(voice!="off")Text(t("For speech use 1×. Text recognition runs after sharing stops. Android requires audio permission. Only permitted YouTube app playback is captured, never the microphone. A private audio file stays until transcription or deletion. Tap Transcribe after stopping.",
+       "للتفريغ شغّل بسرعة 1×. تُقرأ الشرائح بعد إيقاف المشاركة. إذن الصوت مطلوب لأخذ الصوت المسموح من تطبيق يوتيوب فقط، دون الميكروفون. يُحفظ الصوت محلياً لحين التفريغ أو الحذف. اضغط تفريغ بعد إيقاف المشاركة."),style=MaterialTheme.typography.bodySmall)
      Text(t("Only capture material you may use. Whole-screen sharing can save notifications and other apps. Stop using the system sharing indicator or notification. Protected video may be blank.",
        "التقط فقط المحتوى المسموح لك باستخدامه. مشاركة الشاشة كاملة قد تحفظ الإشعارات والتطبيقات الأخرى. أوقف المشاركة من مؤشر النظام أو الإشعار. الفيديو المحمي قد يظهر أسود."),
        style=MaterialTheme.typography.bodySmall)
@@ -242,6 +242,7 @@ private fun Home(language:()->Unit){
  val scope=rememberCoroutineScope()
  val slides by remember{db.slides(p.id)}.collectAsState(emptyList())
  val running=active==p.id
+ val reading=slides.any{!it.hidden && it.quality<0}
  var detail by rememberSaveable{mutableLongStateOf(-1)}
  var hidden by rememberSaveable{mutableStateOf(false)}
  var query by rememberSaveable{mutableStateOf("")}
@@ -321,7 +322,7 @@ private fun Home(language:()->Unit){
    Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+p.state,color=sea,maxLines=2)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
-     Button({Processor.pause=true}){Text(if(p.live)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
+     Button({Processor.pause=true}){Text(if(p.live && p.duration==0L)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
    }else if(busy.isNotEmpty()){
       Text(busy);LinearProgressIndicator(Modifier.fillMaxWidth())
    }else if(setup){
@@ -350,7 +351,10 @@ private fun Home(language:()->Unit){
      return@Column
    }else{
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
+        if(reading && p.live)Button({
+           c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
+        },enabled=active==null){Text(t("Finish reading slides","أكمل قراءة الشرائح"))}
+        if(!reading && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
           Button({
             if(p.live && c.recording(p).length()<8000)c.message("YouTube audio unavailable · الصوت غير متاح")
             else c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
@@ -359,7 +363,7 @@ private fun Home(language:()->Unit){
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if(!p.photos && !p.live && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
-        if(slides.any{!it.hidden})Format.entries.filter{
+        if(!reading && slides.any{!it.hidden})Format.entries.filter{
           when{
              it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
              p.audioOnly->it==Format.MD || it==Format.STUDY

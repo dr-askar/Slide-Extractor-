@@ -61,14 +61,15 @@ fun captions(raw:String):List<Caption>{
  return cues.sortedBy{it.start}
 }
 
-fun alignCaptions(items:List<Slide>,duration:Long,cues:List<Caption>):List<Slide>{
+fun alignCaptions(items:List<Slide>,duration:Long,cues:List<Caption>,builds:List<Long> = emptyList()):List<Slide>{
  require(items.isNotEmpty() && duration>0)
  require(cues.first().start<duration && cues.last().end<=duration+10_000){"Check captions and recording duration"}
+ val starts=chapterStarts(items,builds)
  val assigned=List(items.size){StringBuilder()}
  var i=0
  for(cue in cues){
     if(cue.start>=duration)continue
-    while(i<items.lastIndex && items[i+1].time<=cue.start)i++
+    while(i<items.lastIndex && starts[i+1]<=cue.start)i++
     val target=assigned[i]
     if(target.isNotEmpty())target.append('\n')
     target.append(cue.text)
@@ -91,7 +92,7 @@ fun attachCaptions(c:Context,p:Project,db:Store,uri:Uri):Int{
    }
    out.toString()
  }
- val items=alignCaptions(db.timeline(p.id),p.duration,captions(raw))
+ val items=alignCaptions(db.timeline(p.id),p.duration,captions(raw),db.buildTimes(p.id))
  db.writeBatch(items)
  db.save(p.copy(state="Complete"))
  return items.count{it.transcript.isNotEmpty()}
