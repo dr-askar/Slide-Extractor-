@@ -1,0 +1,281 @@
+package pro.slide
+import androidx.activity.enableEdgeToEdge
+
+import android.app.Activity
+import android.content.*
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.*
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+import java.io.File
+
+private val sea=Color(0xFF006B60)
+private val ink=Color(0xFF102F3E)
+val mint=Color(0xFF8BF2CF)
+val Arabic=compositionLocalOf{false}
+@Composable fun t(en:String,ar:String)=if(Arabic.current)ar else en
+
+class MainActivity:ComponentActivity(){
+ override fun onCreate(savedInstanceState:Bundle?){
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+       var ar by rememberSaveable{mutableStateOf(getPreferences(0).getBoolean("arabic",java.util.Locale.getDefault().language=="ar"))}
+       CompositionLocalProvider(Arabic provides ar,LocalLayoutDirection provides if(ar)LayoutDirection.Rtl else LayoutDirection.Ltr){
+          MaterialTheme(colorScheme=lightColorScheme(primary=sea,onPrimary=Color.White,
+            background=Color(0xFFF3F6F7),surface=Color.White,onSurface=ink,secondaryContainer=Color(0xFFCCF5E9))){
+            Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+              Home{ar=!ar; getPreferences(0).edit().putBoolean("arabic",ar).apply()}
+            }
+          }
+       }
+    }
+ }
+}
+
+fun Context.message(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+private fun openVideo(c:Context,u:Uri):Project{
+ c.contentResolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+ val name=c.contentResolver.query(u,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{
+    if(it.moveToFirst())it.getString(0) else null
+ }?:"Lecture"
+ val m=MediaMetadataRetriever()
+ try{
+   m.setDataSource(c,u)
+   val duration=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0
+   require(duration>0 && m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)=="yes"){"Unsupported video"}
+   return Project(uri=u.toString(),title=name.substringBeforeLast('.'),duration=duration)
+ }finally{m.release()}
+}
+
+@Composable
+private fun Home(language:()->Unit){
+ val c=LocalContext.current
+ val db=remember{Library.of(c)}
+ val scope=rememberCoroutineScope()
+ val projects by remember{db.projects()}.collectAsState(emptyList())
+ var id by rememberSaveable{mutableLongStateOf(-1)}
+ val p=projects.find{it.id==id}
+ val active by Processor.running.collectAsState()
+ var importing by remember{mutableStateOf(false)}
+ val select=rememberLauncherForActivityResult(StartActivityForResult()){r->
+   val u=r.data?.data
+   if(r.resultCode==Activity.RESULT_OK && u!=null)scope.launch{
+      importing=true
+      try{id=withContext(Dispatchers.IO){openVideo(c,u).also{db.save(it)}.id}}
+      catch(e:Exception){c.message(e.message?:"Cannot open")}
+      finally{importing=false}
+   }
+ }
+ BackHandler(p!=null){id=-1}
+ Column(Modifier.safeDrawingPadding().fillMaxSize()){
+   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+      if(p!=null) TextButton(onClick={id=-1}){Text(t("Library","المكتبة"))}
+      Text(p?.title?:"SlideExtract Pro",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      TextButton(onClick=language){Text(t("عربي","English"))}
+   }
+   if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
+      Card(Modifier.fillMaxWidth().padding(horizontal=16.dp),colors=CardDefaults.cardColors(containerColor=ink,contentColor=Color.White),shape=RoundedCornerShape(24.dp)){
+        Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+          Text(t("ON DEVICE   /   OFFLINE","محلي بالكامل   /   دون إنترنت"),color=mint,fontSize=12.sp,fontWeight=FontWeight.Bold)
+          Text(t("From lecture to study notes","من المحاضرة إلى المراجعة"),fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold)
+          Button(enabled=!importing,onClick={select.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
+            addCategory(Intent.CATEGORY_OPENABLE);type="video/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+          })},colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
+             Text(t("＋  Choose video","＋  اختر فيديو"))
+          }
+        }
+      }
+      Text(t("Your lectures","محاضراتك"),Modifier.padding(18.dp),fontWeight=FontWeight.Bold)
+      if(importing)LinearProgressIndicator(Modifier.fillMaxWidth())
+      if(projects.isEmpty())Text(t("Choose a video saved on this device. Arabic and English OCR are included.",
+       "اختر فيديو محفوظاً على الجهاز. التعرّف على النص العربي والإنكليزي مدمج بالتطبيق."),Modifier.padding(horizontal=18.dp))
+      LazyColumn(contentPadding=PaddingValues(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+         items(projects,key={it.id}){item->
+           Surface(onClick={id=item.id},shape=RoundedCornerShape(16.dp)){
+             Column(Modifier.fillMaxWidth().padding(16.dp)){
+               Text(item.title,maxLines=2,fontWeight=FontWeight.SemiBold)
+               Text(stamp(item.duration)+"   ·   "+item.state,color=sea,fontSize=13.sp)
+             }
+           }
+         }
+      }
+   }
+ }
+}
+
+@Composable fun Setting(label:String,value:Boolean,change:(Boolean)->Unit){
+ Row(Modifier.fillMaxWidth().clickable{change(!value)},verticalAlignment=Alignment.CenterVertically){
+   Text(label,Modifier.weight(1f));Switch(value,change)
+ }
+}
+
+@Composable private fun Studio(p:Project,db:Store,active:Long?,back:()->Unit){
+ val c=LocalContext.current
+ val scope=rememberCoroutineScope()
+ val slides by remember{db.slides(p.id)}.collectAsState(emptyList())
+ val running=active==p.id
+ var detail by rememberSaveable{mutableLongStateOf(-1)}
+ var hidden by rememberSaveable{mutableStateOf(false)}
+ var query by rememberSaveable{mutableStateOf("")}
+ var setup by rememberSaveable{mutableStateOf(p.state=="Ready")}
+ var confirm by remember{mutableStateOf(false)}
+ var format by rememberSaveable{mutableStateOf(Format.PDF)}
+ var busy by remember{mutableStateOf("")}
+ var crop by remember{mutableStateOf(false)}
+ var askReset by remember{mutableStateOf(false)}
+ val selected=slides.find{it.id==detail}
+ val permission=rememberLauncherForActivityResult(RequestPermission()){}
+ val saveFile=rememberLauncherForActivityResult(StartActivityForResult()){result->
+   val to=result.data?.data
+   if(result.resultCode==Activity.RESULT_OK && to!=null){
+     val list=slides.filterNot{it.hidden}
+     scope.launch{
+       busy="0 / ${list.size}"
+       try{
+         withContext(Dispatchers.IO){export(c,p,list,format,to){i->busy="$i / ${list.size}"}}
+         c.message("✓ "+format.label)
+       }catch(e:Exception){c.message(e.message?:"Export failed")}
+       finally{busy=""}
+     }
+   }
+ }
+ val matches by produceState<List<Long>?>(null,query,slides.size,slides.hashCode()){
+    val words=tokens(normalize(query))
+    value=if(words.isEmpty())null else withContext(Dispatchers.IO){
+       runCatching{db.matches(words.joinToString(" "){it+"*"})}.getOrNull()
+    }
+ }
+ val shown=slides.filter{it.hidden==hidden && (matches==null || it.id in matches!!)}
+ fun update(pr:Project){scope.launch(Dispatchers.IO){db.save(pr)}}
+ fun start(){
+    if(Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",p.id))
+    setup=false
+ }
+ if(confirm || askReset)AlertDialog(onDismissRequest={confirm=false;askReset=false},
+    title={Text(if(confirm)t("Delete project?","حذف المشروع؟")else t("Replace extracted slides?","استبدال الشرائح المستخرجة؟"))},
+    text={Text(t("Slides, edits and notes will be removed. The original video stays on your device.",
+      "سيتم حذف الشرائح والتعديلات والملاحظات. سيبقى الفيديو الأصلي على جهازك."))},
+    dismissButton={TextButton(onClick={confirm=false;askReset=false}){Text(t("Cancel","إلغاء"))}},
+    confirmButton={TextButton(onClick={
+      val delete=confirm;confirm=false;askReset=false
+      scope.launch{
+        withContext(Dispatchers.IO){
+          db.clear(p.id);c.folder(p.id).deleteRecursively()
+          if(delete)db.remove(p.id) else db.save(p.copy(state="Ready",pos=0))
+        }
+        if(delete)back() else {setup=true;detail=-1}
+      }
+    }){Text(t("Confirm","تأكيد"))}})
+ if(crop)CropDialog({preview(c,p,p.duration/5)},p.crop,{crop=false}){v->update(p.copy(crop=v));crop=false}
+ BackHandler(busy.isNotEmpty() || selected!=null){if(busy.isEmpty())detail=-1}
+ Column(Modifier.padding(horizontal=14.dp)){
+   Text("${slides.count{!it.hidden}} "+t("slides","شريحة")+"  ·  "+p.state,color=sea,maxLines=2)
+   if(running) {
+     LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
+     Button({Processor.pause=true}){Text(t("Pause","إيقاف مؤقت"))}
+   }else if(busy.isNotEmpty()){
+      Text(busy);LinearProgressIndicator(Modifier.fillMaxWidth())
+   }else if(setup){
+     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp)){
+       Text(t("Extraction settings","إعدادات الاستخراج"),fontSize=22.sp,fontWeight=FontWeight.Bold)
+       Setting(t("Detect slide area & webcam","اكتشاف حدود الشريحة والكاميرا"),p.auto){update(p.copy(auto=it))}
+       Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
+       Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
+       if(p.ocr){
+          Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+             listOf("eng+ara" to "EN + عربي","ara" to "عربي","eng" to "EN").forEach{(code,label)->
+                FilterChip(p.language==code,{update(p.copy(language=code))},{Text(label)})
+             }
+          }
+          Setting(t("Combine bullet reveals","دمج مراحل ظهور النقاط"),p.collapse){update(p.copy(collapse=it))}
+       }
+       OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
+       Button({start()},Modifier.fillMaxWidth(),enabled=active==null){Text(t("Extract slides","استخراج الشرائح"))}
+       TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
+     }
+     return@Column
+   }else{
+     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        if(p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
+        if(slides.any{!it.hidden})Format.entries.forEach{f->
+          OutlinedButton({
+            format=f
+            saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+               addCategory(Intent.CATEGORY_OPENABLE)
+               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";else->"application/octet-stream"}
+               putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+               putExtra(Intent.EXTRA_TITLE,p.title+"-"+f.name+"."+f.ext)
+            })
+          }){Text(f.label)}
+        }
+        TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
+        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
+     }
+   }
+   if(busy.isNotEmpty())return@Column
+   Row(verticalAlignment=Alignment.CenterVertically){
+      OutlinedTextField(query,{query=it},Modifier.weight(1f),singleLine=true,placeholder={Text(t("Search slides","بحث بالشرائح"))})
+      TextButton({hidden=!hidden;detail=-1}){Text(if(hidden)t("Visible","الظاهرة")else t("Hidden","المخفية")+" (${slides.count{it.hidden}})")}
+   }
+   Spacer(Modifier.height(8.dp))
+   BoxWithConstraints(Modifier.fillMaxSize()){
+     val wide=maxWidth>=760.dp
+     Row(Modifier.fillMaxSize()){
+       if(wide || selected==null || running){
+         LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
+          horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+           itemsIndexed(shown,key={_,s->s.id}){i,s->
+              Surface(onClick={if(!running)detail=s.id},shape=RoundedCornerShape(12.dp),
+               border=if(detail==s.id)BorderStroke(2.dp,sea)else null){
+                 Column{
+                   Thumb(s)
+                   Text("${i+1}   ·   "+stamp(s.time),Modifier.padding(8.dp),fontSize=13.sp)
+                   if(s.flag.isNotBlank() || s.quality<55)Text(s.flag.ifBlank{"OCR ?"},Modifier.padding(horizontal=8.dp),fontSize=11.sp,color=sea)
+                 }
+              }
+           }
+         }
+       }
+       if(selected!=null && !running) Box(Modifier.weight(1.25f).padding(start=if(wide)12.dp else 0.dp)){
+         key(detail){Inspector(p,selected,slides,db){detail=-1}}
+       }
+     }
+   }
+ }
+}
+
+@Composable fun Thumb(s:Slide,large:Boolean=false){
+ val b by produceState<Bitmap?>(null,s.path,s.crop,large){
+    value=withContext(Dispatchers.IO){
+       BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=if(large)1 else 4})
+         ?.let{warp(it,s.crop.quad())}
+    }
+ }
+ val img=b
+ val mod=Modifier.fillMaxWidth().aspectRatio(if(large && img!=null)img.width.toFloat()/img.height else 16f/9)
+ if(img==null)Box(mod.background(Color.LightGray)) else Image(img.asImageBitmap(),null,mod,contentScale=ContentScale.Fit)
+}

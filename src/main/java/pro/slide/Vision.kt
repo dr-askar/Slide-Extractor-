@@ -1,0 +1,132 @@
+package pro.slide
+
+import kotlin.math.*
+
+const val W=320
+const val H=180
+const val N=W*H
+data class Region(val left:Int=0,val right:Int=W,val mask:Long=0) {
+ fun active(x:Int,y:Int):Boolean {
+    val cell=(y*8/H)*8+x*8/W
+    return x in left until right && (mask and (1L shl cell))==0L
+ }
+}
+data class Diff(val ratio:Double,val structural:Double,val gained:Int,val lost:Int,val peak:Int) {
+ val changed get()=ratio>.008 || structural>.014 || (peak>=24 && gained+lost>=16)
+ val additive get()=gained>35 && lost<gained*.20 && ratio<.26
+}
+
+// Fixed-size luma arrays, local structural similarity and edge changes.
+fun compare(a:IntArray,b:IntArray,r:Region=Region()):Diff {
+ var count=0; var total=0; var plus=0; var minus=0; var peak=0
+ var distance=0.0
+ for(by in 0 until H step 12) for(bx in 0 until W step 16){
+    var sx=0.0; var sy=0.0; var xx=0.0; var yy=0.0; var xy=0.0
+    var m=0; var d=0
+    for(y in by until by+12) for(x in bx until bx+16){
+       if(!r.active(x,y)) continue
+       val i=y*W+x; val u=a[i]; val v=b[i]
+       sx+=u; sy+=v; xx+=u*u; yy+=v*v; xy+=u*v; m++
+       if(abs(u-v)>32) d++
+       if(x>0 && y>0){
+          val e1=abs(u-a[i-1])+abs(u-a[i-W])
+          val e2=abs(v-b[i-1])+abs(v-b[i-W])
+          if(e2>60 && e1<24) plus++
+          if(e1>60 && e2<24) minus++
+       }
+    }
+    if(m==0) continue
+    val ax=sx/m; val ay=sy/m
+    val ssim=(2*ax*ay+6.5)*(2*(xy/m-ax*ay)+58.5) /
+      ((ax*ax+ay*ay+6.5)*(xx/m-ax*ax+yy/m-ay*ay+58.5))
+    distance+=(1-ssim)*m; count+=d; total+=m; peak=max(peak,d)
+ }
+ return Diff(count.toDouble()/max(total,1),distance/max(total,1),plus,minus,peak)
+}
+
+class Layout {
+ private val motion=DoubleArray(64)
+ private var last:IntArray?=null
+ private var ticks=0
+ private var bounds=Region()
+ fun read(frame:IntArray):Region {
+   val prev=last
+   last=frame
+   if(prev==null) return bounds
+   val diff=IntArray(64)
+   var moved=0
+   for(i in frame.indices) if(abs(frame[i]-prev[i])>26){
+      diff[(i/W*8/H)*8+i%W*8/W]++; moved++
+   }
+   if(moved>N*.35){
+     motion.fill(0.0); ticks=0; bounds=Region()
+     return bounds
+   }
+   for(i in motion.indices) motion[i]=motion[i]*.80+if(diff[i]>24) .20 else 0.0
+   ticks++
+   if(ticks<4) return bounds
+   var mask=0L
+   for(i in motion.indices){
+      val x=i%8; val y=i/8
+      if((x<2||x>=6)&&(y<2||y>=6)&&motion[i]>.47)
+          mask=mask or (1L shl i)
+   }
+   fun border(range:IntRange):Int? {
+     var best=0; var result:Int?=null
+     for(x in range){
+       var hits=0
+       for(y in 0 until H) if(abs(frame[y*W+x]-frame[y*W+x-1])>22) hits++
+       if(hits>best && hits>H*.66){best=hits; result=x}
+     }
+     return result
+   }
+   val l=(0..7).count{motion[it*8]>.36 || motion[it*8+1]>.36}
+   val r=(0..7).count{motion[it*8+7]>.36 || motion[it*8+6]>.36}
+   bounds=when{
+      l>=5 && r<3 -> Region(border(48..124)?:0,W,mask)
+      r>=5 && l<3 -> Region(0,border(196..272)?:W,mask)
+      l==0 && r==0 -> Region(mask=mask)
+      else -> bounds.copy(mask=mask)
+   }
+   return bounds
+ }
+}
+
+fun quality(a:IntArray,r:Region):Double {
+ var sum=0.0
+ for(i in W+1 until N-W-1 step 2) if(r.active(i%W,i/W)){
+    val v=4*a[i]-a[i+1]-a[i-1]-a[i+W]-a[i-W]
+    sum+=min(v*v,65536)
+ }
+ return sum/N
+}
+
+// Timestamp-based debounce. Ignore unstable cells until a candidate survives.
+class Gate(private val delay:Long=680){
+ var anchor:IntArray?=null
+ private var proposed:IntArray?=null
+ private var since=0L
+ val probing get()=proposed!=null
+ fun offer(a:IntArray,t:Long,r:Region):Diff? {
+   val delta=anchor?.let{compare(it,a,r)}
+   if(delta!=null && !delta.changed){ proposed=null; return null }
+   val candidate=proposed
+   if(candidate==null || compare(candidate,a,r).changed) {
+     proposed=a; since=t; return null
+   }
+   if(t-since<delay) return null
+   proposed=null
+   anchor=a
+   return delta?:Diff(1.0,1.0,0,0,0)
+ }
+}
+
+fun tokens(text:String)=Regex("[\\p{L}\\p{N}]+(?:[.,]\\d+)?")
+ .findAll(text.lowercase()).map{it.value}.toList()
+fun buildAllowed(a:String,b:String,d:Diff):Boolean {
+ if(!d.additive) return false
+ val old=tokens(a); val now=tokens(b).toMutableList()
+ if(old.size<2 || now.size<=old.size) return false
+ if(old.filter{it.any(Char::isDigit)}!=now.filter{it.any(Char::isDigit)}) return false
+ return old.count{now.remove(it)}>=old.size*.94
+}

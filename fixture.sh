@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p src/androidTest/assets
+ffmpeg -y -loglevel error -f lavfi -i "color=white:size=960x540:rate=15:d=9" -vf "drawtext=fontfile=src/main/assets/DejaVuSans.ttf:text='Retina Lecture':fontsize=65:x=40:y=40:fontcolor=black,drawtext=fontfile=src/main/assets/DejaVuSans.ttf:text='Glaucoma':fontsize=65:x=40:y=190:fontcolor=black:enable='gte(t,3)',drawtext=fontfile=src/main/assets/DejaVuSans.ttf:text='IOP 18 mmHg':fontsize=65:x=40:y=330:fontcolor=black:enable='gte(t,6)'" -c:v libx264 -pix_fmt yuv420p src/androidTest/assets/lecture.mp4

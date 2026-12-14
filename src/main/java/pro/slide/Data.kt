@@ -1,0 +1,75 @@
+package pro.slide
+
+import android.content.Context
+import androidx.room.*
+import java.io.File
+import kotlinx.coroutines.flow.Flow
+
+@Entity
+data class Project(
+ @PrimaryKey val id:Long = System.currentTimeMillis(),
+ val uri:String, val title:String, val duration:Long,
+ val pos:Long=0, val state:String="Ready", val crop:String="",
+ val ocr:Boolean=true, val collapse:Boolean=true, val auto:Boolean=true,
+ val camera:Boolean=false, val language:String="eng+ara"
+)
+
+@Entity(indices=[Index(value=["project","time"],unique=true)])
+data class Slide(
+ @PrimaryKey(autoGenerate=true) val id:Long=0,
+ val project:Long, val time:Long, val rank:Long=time, val path:String,
+ val text:String="", val boxes:String="[]", val quality:Int=100,
+ val hidden:Boolean=false, val note:String="", val flag:String="", val crop:String=""
+)
+
+@Fts4(tokenizer=FtsOptions.TOKENIZER_UNICODE61)
+@Entity
+data class Words(@PrimaryKey @ColumnInfo(name="rowid") val id:Int,val body:String)
+
+fun normalize(s:String)=s.lowercase().replace(Regex("[ً-ٟـ]"),"")
+ .replace(Regex("[أإآ]"),"ا").replace('ى','ي')
+
+@Dao
+abstract class Store {
+ @Query("SELECT * FROM Project ORDER BY id DESC") abstract fun projects():Flow<List<Project>>
+ @Query("SELECT * FROM Project WHERE id=:id") abstract fun project(id:Long):Project?
+ @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun save(p:Project)
+ @Query("SELECT * FROM Slide WHERE project=:id ORDER BY rank") abstract fun slides(id:Long):Flow<List<Slide>>
+ @Query("SELECT * FROM Slide WHERE project=:id ORDER BY time DESC LIMIT 1") abstract fun last(id:Long):Slide?
+ @Query("SELECT rowid FROM Words WHERE Words MATCH :q") abstract fun matches(q:String):List<Long>
+ @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun put(s:Slide):Long
+ @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun index(w:Words)
+ @Query("DELETE FROM Words WHERE rowid IN (SELECT id FROM Slide WHERE project=:id)") abstract fun clearIndex(id:Long)
+ @Query("DELETE FROM Slide WHERE project=:id") abstract fun clearSlides(id:Long)
+ @Query("DELETE FROM Project WHERE id=:id") abstract fun remove(id:Long)
+ @Transaction open fun clear(id:Long){ clearIndex(id); clearSlides(id) }
+ @Transaction open fun write(s:Slide):Slide {
+   val id=put(s)
+   index(Words(id.toInt(), normalize(s.text+" "+s.note)))
+   return s.copy(id=id)
+ }
+ @Transaction open fun commit(p:Project,s:Slide, prior:Slide?):Slide {
+   if(prior!=null) write(prior)
+   val result=write(s)
+   save(p)
+   return result
+ }
+ @Transaction open fun swap(a:Slide,b:Slide){
+   put(a.copy(rank=b.rank)); put(b.copy(rank=a.rank))
+ }
+}
+
+@Database(entities=[Project::class,Slide::class,Words::class],version=1,exportSchema=false)
+abstract class Library:RoomDatabase(){
+ abstract fun store():Store
+ companion object {
+  @Volatile private var instance:Library?=null
+  fun of(c:Context):Store = (instance ?: synchronized(this){
+    instance ?: Room.databaseBuilder(c.applicationContext,Library::class.java,
+       File(c.noBackupFilesDir,"projects.db").absolutePath).build().also{instance=it}
+  }).store()
+ }
+}
+fun Context.folder(id:Long)=File(noBackupFilesDir,"slides/$id").apply{mkdirs()}
+fun stamp(ms:Long)="%02d:%02d:%02d".format(java.util.Locale.US,ms/3600000,ms/60000%60,ms/1000%60)
+

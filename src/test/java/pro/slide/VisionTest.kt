@@ -1,0 +1,41 @@
+package pro.slide
+
+import org.junit.Test
+import org.junit.Assert.*
+
+class VisionTest {
+ private val paper=IntArray(N){245}
+ private fun block(x:Int,y:Int,w:Int,h:Int)=paper.clone().apply{
+    for(i in y until y+h) for(j in x until x+w)this[i*W+j]=10
+ }
+ @Test fun identical(){assertFalse(compare(paper,paper).changed)}
+ @Test fun cursor(){assertFalse(compare(paper,block(30,40,3,3)).changed)}
+ @Test fun mask(){
+    val cam=block(285,161,31,18)
+    assertTrue(compare(paper,cam).changed)
+    assertFalse(compare(paper,cam,Region(mask=1L shl 63)).changed)
+ }
+ @Test fun detectMovingCorner(){
+    val l=Layout()
+    repeat(10){l.read(if(it%2==0)paper else block(285,161,31,18))}
+    assertFalse(l.read(paper).active(310,170))
+ }
+ @Test fun debounce(){
+    val g=Gate()
+    val b=block(60,30,90,25)
+    assertNull(g.offer(paper,0,Region()))
+    assertNotNull(g.offer(paper,700,Region()))
+    assertNull(g.offer(b,800,Region()))
+    assertNull(g.offer(paper,900,Region()))
+    assertNull(g.offer(b,1000,Region()))
+    assertNotNull(g.offer(b,1750,Region()))
+    assertNull(g.offer(b,2500,Region()))
+ }
+ @Test fun build(){
+    val d=compare(paper,block(45,76,108,8))
+    assertTrue(buildAllowed("Glaucoma care","Glaucoma care laser",d))
+    assertFalse(buildAllowed("IOP 18 mmHg","IOP 28 mmHg now",d))
+    assertFalse(buildAllowed("RNFL OCT","RNFL OCT",d))
+ }
+ @Test fun search(){assertEquals("العين",normalize("الْعَين"))}
+}

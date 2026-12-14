@@ -1,0 +1,9 @@
+pluginManagement { repositories { google { content { includeGroupByRegex("com[.]android.*"); includeGroupByRegex("androidx[.].*"); includeGroupByRegex("com[.]google[.]testing.*") } }; mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+ repositories {
+   google { content { includeGroupByRegex("com[.]android.*"); includeGroupByRegex("androidx[.].*"); includeGroupByRegex("com[.]google[.]testing.*") } }
+   mavenCentral()
+   maven { url = uri("https://jitpack.io"); content { includeGroup("cz.adaptech.tesseract4android") } }
+ }
+}
+rootProject.name = 'SlideExtract'

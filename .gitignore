@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.jks
+*.keystore
+src/main/assets/tessdata/
+src/main/assets/*.ttf
+src/androidTest/assets/*.mp4

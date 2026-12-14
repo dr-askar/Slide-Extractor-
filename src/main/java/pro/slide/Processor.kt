@@ -1,0 +1,203 @@
+package pro.slide
+
+import android.app.*
+import android.content.*
+import android.content.pm.ServiceInfo
+import android.graphics.*
+import android.os.*
+import com.googlecode.tesseract.android.TessBaseAPI
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+
+class Reader(c:Context,lang:String):AutoCloseable {
+ private val engine=TessBaseAPI()
+ init {
+   val dir=File(c.noBackupFilesDir,"tessdata").apply{mkdirs()}
+   for(l in listOf("ara","eng")){
+      val file=File(dir,"$l.traineddata")
+      if(!file.exists()){
+        val tmp=File(dir,"$l.tmp")
+        c.assets.open("tessdata/"+file.name).use{input->tmp.outputStream().use{input.copyTo(it)}}
+        check(tmp.renameTo(file))
+      }
+   }
+   check(engine.init(c.noBackupFilesDir.path,lang)){"OCR initialization failed"}
+ }
+ fun scan(b:Bitmap,s:Slide):Slide {
+   engine.setImage(b)
+   try{
+     val text=engine.utF8Text.orEmpty().trim()
+     val lines=JSONArray()
+     val level=TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
+     val it=engine.resultIterator
+     if(it!=null){
+       try {
+         it.begin()
+         do {
+           val line=it.getUTF8Text(level)?.trim().orEmpty()
+           if(line.isNotEmpty()){
+             val box=it.getBoundingBox(level)?:continue
+             lines.put(JSONArray().put(line).put(box[0]).put(box[1]).put(box[2]).put(box[3]))
+           }
+         }while(it.next(level))
+       } finally {it.delete()}
+     }
+     return s.copy(text=text,boxes=lines.toString(),quality=engine.meanConfidence())
+   } finally {engine.clear()}
+ }
+ override fun close(){engine.recycle()}
+}
+
+fun storeImage(b:Bitmap,file:File){
+ val tmp=File(file.path+".part")
+ tmp.outputStream().buffered().use{check(b.compress(Bitmap.CompressFormat.JPEG,96,it))}
+ check(tmp.renameTo(file))
+}
+
+fun rendered(s:Slide):Bitmap=warp(requireNotNull(BitmapFactory.decodeFile(s.path)),s.crop.quad())
+
+class Processor:Service(){
+ companion object {
+    val running=MutableStateFlow<Long?>(null)
+    @Volatile var pause=false
+ }
+ private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+ private val nm by lazy{getSystemService(NotificationManager::class.java)}
+ private val power by lazy{getSystemService(PowerManager::class.java)}
+ private fun notification(label:String):Notification{
+   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),
+      PendingIntent.FLAG_IMMUTABLE)
+   val stop=PendingIntent.getService(this,1,Intent(this,Processor::class.java).setAction("pause"),
+     PendingIntent.FLAG_IMMUTABLE)
+   return Notification.Builder(this,"slides").setContentTitle("SlideExtract Pro")
+    .setSmallIcon(R.drawable.ic_slide).setOngoing(true).setOnlyAlertOnce(true)
+    .setContentText(label).setContentIntent(open)
+    .addAction(Notification.Action.Builder(null,"Pause",stop).build()).build()
+ }
+ override fun onBind(i:Intent?)=null
+ override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
+   if(i?.action=="pause"){pause=true;if(running.value==null)stopSelf();return START_NOT_STICKY}
+   if(running.value!=null) return START_NOT_STICKY
+   val id=i?.getLongExtra("id",-1)?:-1L
+   nm.createNotificationChannel(NotificationChannel("slides","Extraction",NotificationManager.IMPORTANCE_LOW))
+   startForeground(23,notification("Preparing…"),if(Build.VERSION.SDK_INT>=35)
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+   running.value=id; pause=false
+   scope.launch {
+      val lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"slide:decode")
+      try {
+        lock.acquire(2*60*60*1000L)
+        val db=Library.of(this@Processor)
+        val p=db.project(id)?:return@launch
+        try{
+           process(p,db)
+        } catch(e:Exception){
+           db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}
+        }
+      } finally {
+        if(lock.isHeld) lock.release()
+        withContext(NonCancellable+Dispatchers.Main){running.value=null;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
+      }
+   }
+   return START_NOT_STICKY
+ }
+ override fun onDestroy(){pause=true;scope.cancel();super.onDestroy()}
+ override fun onTimeout(startId:Int,fgsType:Int){pause=true;stopSelf()}
+
+ private fun process(p:Project,db:Store){
+   val dir=folder(p.id)
+   val gate=Gate(if(p.camera)1000 else 680)
+   val layout=Layout()
+   var prior=db.last(p.id)
+   val manual=p.crop.quad()
+   prior?.let{
+      val b=warp(BitmapFactory.decodeFile(it.path),manual)
+      gate.anchor=signature(b); b.recycle()
+   }
+   var saved=p.copy(state="Scanning")
+   db.save(saved)
+   var best=0.0
+   var active:Slide?=null
+   var pending:Diff?=null
+   var reason="Paused"
+   var checked=0L
+   var lastProgress=0L
+   var thermal=0
+   var tail=0L
+   fun keep():Boolean{
+      if(pause)return false
+      if(SystemClock.elapsedRealtime()-checked>1500){
+         checked=SystemClock.elapsedRealtime()
+         thermal=power.currentThermalStatus
+         if(thermal>=PowerManager.THERMAL_STATUS_SEVERE){reason="Cooling · resume later";pause=true}
+         if(getSystemService(BatteryManager::class.java).let{
+             !it.isCharging && it.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..12
+         }){reason="Low battery";pause=true}
+         check(dir.usableSpace>64L*1024*1024){"Storage low"}
+      }
+      return !pause
+   }
+   (if(p.ocr) Reader(this,p.language) else null).use{reader->
+      fun finish(){
+         var s=active?:return
+         if(reader!=null){
+            val b=rendered(s)
+            try{s=reader.scan(b,s)}finally{b.recycle()}
+         }
+         val old=prior
+         val merge=p.collapse && old!=null && buildAllowed(old.text,s.text,pending!!)
+         if(merge) s=s.copy(flag="Final build")
+         saved=saved.copy(pos=s.time+1)
+         prior=db.commit(saved,s,if(merge)old?.copy(hidden=true,flag="Build step") else null)
+         active=null
+      }
+      decode(this,p,::keep){ms,frame->
+         val thumb=warp(frame(400),manual)
+         val a=signature(thumb);thumb.recycle()
+         val r=if(p.auto && manual==full)layout.read(a) else Region()
+         val d=gate.offer(a,ms,r)
+         if(d!=null){
+            finish()
+            pending=d
+            best=-1.0
+            active=Slide(project=p.id,time=ms,path=File(dir,"$ms.jpg").path,
+              crop=if(manual!=full)p.crop else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
+                 r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
+              flag=if(r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
+         }
+         val s=active
+         if(s!=null && !gate.probing){
+           val score=quality(a,r)
+           if(score>best*1.12){
+             val b=frame(1920)
+             try{storeImage(b,File(s.path))}finally{b.recycle()}
+             best=score
+           }
+         }
+         tail=ms
+         if(SystemClock.elapsedRealtime()-lastProgress>1000){
+           lastProgress=SystemClock.elapsedRealtime()
+           val label=stamp(ms)+" / "+stamp(p.duration)
+           db.save(saved.copy(state=label))
+           nm.notify(23,notification(label))
+         }
+         if(thermal>=PowerManager.THERMAL_STATUS_MODERATE)Thread.sleep(65)
+         if(gate.probing)180L else 500L
+      }
+      finish()
+      // Very short clips and continuously moving recordings need an explicit review frame.
+      if(prior==null && !pause){
+         val ms=tail/2
+         val b=preview(this,p,ms,1920)
+         val file=File(dir,"$ms.jpg")
+         try{storeImage(b,file)}finally{b.recycle()}
+         active=Slide(project=p.id,time=ms,path=file.path,crop=p.crop,flag="Check motion")
+         finish()
+      }
+      db.save(saved.copy(pos=if(pause)maxOf(saved.pos,tail-1200)else p.duration,
+         state=if(pause)reason else "Complete"))
+   }
+ }
+}
