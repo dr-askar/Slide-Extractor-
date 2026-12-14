@@ -79,6 +79,8 @@ private class Playback(c:Context,p:Project,projection:MediaProjection):AutoClose
    val file=c.recording(p)
    var rec:AudioRecord?=null
    try{
+     if(c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+        return@thread
      val uid=c.packageManager.getApplicationInfo("com.google.android.youtube",0).uid
      val config=AudioPlaybackCaptureConfiguration.Builder(projection)
        .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUid(uid).build()

@@ -34,8 +34,8 @@ import java.io.File
 private val sea=Color(0xFF006B60)
 private val ink=Color(0xFF102F3E)
 val mint=Color(0xFF8BF2CF)
-val Arabic=compositionLocalOf{false}
-@Composable fun t(en:String,ar:String)=if(Arabic.current)ar else en
+val LocalArabic=compositionLocalOf{false}
+@Composable fun t(en:String,ar:String)=if(LocalArabic.current)ar else en
 
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){
@@ -43,7 +43,7 @@ class MainActivity:ComponentActivity(){
     enableEdgeToEdge()
     setContent {
        var ar by rememberSaveable{mutableStateOf(getPreferences(0).getBoolean("arabic",java.util.Locale.getDefault().language=="ar"))}
-       CompositionLocalProvider(Arabic provides ar,LocalLayoutDirection provides if(ar)LayoutDirection.Rtl else LayoutDirection.Ltr){
+       CompositionLocalProvider(LocalArabic provides ar,LocalLayoutDirection provides if(ar)LayoutDirection.Rtl else LayoutDirection.Ltr){
           MaterialTheme(colorScheme=lightColorScheme(primary=sea,onPrimary=Color.White,
             background=Color(0xFFF3F6F7),surface=Color.White,onSurface=ink,secondaryContainer=Color(0xFFCCF5E9))){
             Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
@@ -340,8 +340,7 @@ private fun Home(language:()->Unit){
        }
        SpokenLang(p.voice){update(p.copy(voice=it))}
        if(p.voice!="off")Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
-       if(!p.audioOnly)
-       OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
+       if(!p.audioOnly)OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
        Button({start()},Modifier.fillMaxWidth(),enabled=active==null){
           Text(if(!p.audioOnly)t("Extract slides","استخراج الشرائح")
              else if(p.voice=="off")t("Prepare for captions","تحضير لاستيراد النص الموقّت")else t("Transcribe","تفريغ الصوت"))
