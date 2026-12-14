@@ -17,7 +17,7 @@ import kotlin.math.*
 
 enum class Format(val label:String,val ext:String,val cols:Int=1,val rows:Int=1){
  PDF("PDF","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
- MD("Markdown","zip"),ANKI("Anki","apkg")
+ INK("Ink saver","pdf"), CLEAN("Whiteboard","pdf"), MD("Markdown","zip"),ANKI("Anki","apkg")
 }
 
 fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(Int)->Unit){
@@ -65,13 +65,13 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
     val support=mutableMapOf<Char,Boolean>()
     var index=0
     for(group in list.chunked(f.cols*f.rows)){
-       val single=f==Format.PDF
+       val single=f.cols==1
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
        val page=PDPage(size); doc.addPage(page)
        PDPageContentStream(doc,page).use{stream->
          val cw=(size.width-24)/f.cols; val ch=(size.height-24)/f.rows
          group.forEachIndexed{i,s->
-           val b=rendered(s)
+           val b=printCopy(rendered(s),f)
            try{
              val left=12+cw*(i%f.cols); val bottom=size.height-12-ch*(i/f.cols+1)
              val notes=if(single)0f else 42f
@@ -112,4 +112,34 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
     }
     doc.save(out)
  }
+}
+
+// Explicit export copies only. Never change stored frames or OCR input.
+private fun printCopy(src:Bitmap,f:Format):Bitmap {
+ if(f!=Format.INK && f!=Format.CLEAN)return src
+ val w=src.width;val h=src.height
+ val row=IntArray(w)
+ var dark=0;var total=0
+ for(y in 0 until h step 12){
+    src.getPixels(row,0,w,0,y,w,1)
+    for(x in 0 until w step 12){
+      total++
+      if(Color.red(row[x])+Color.green(row[x])+Color.blue(row[x])<300)dark++
+    }
+ }
+ if(f==Format.INK && dark<total*.55)return src
+ val dest=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+ for(y in 0 until h){
+   src.getPixels(row,0,w,0,y,w,1)
+   for(i in row.indices){
+     val px=row[i];val r=Color.red(px);val g=Color.green(px);val b=Color.blue(px)
+     if(maxOf(r,g,b)-minOf(r,g,b)>36)continue
+     val gray=(r+g+b)/3
+     val v=if(f==Format.INK)255-gray else ((gray-50)*255/158).coerceIn(0,255)
+     row[i]=Color.rgb(v,v,v)
+   }
+   dest.setPixels(row,0,w,0,y,w,1)
+ }
+ src.recycle()
+ return dest
 }

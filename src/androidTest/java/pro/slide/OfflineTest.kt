@@ -45,7 +45,7 @@ class OfflineTest {
       export(c,p,slides,fmt,Uri.fromFile(file)){}
       assertTrue(file.length()>500)
       if(fmt.ext=="pdf")PDDocument.load(file).use{
-         assertEquals(if(fmt==Format.PDF)3 else 1,it.numberOfPages)
+         assertEquals(if(fmt.cols==1)3 else 1,it.numberOfPages)
          assertTrue(PDFTextStripper().getText(it).contains("18"))
       }else ZipFile(file).use{assertNotNull(it.getEntry(if(fmt==Format.MD)"Lecture.md" else "collection.anki2"))}
    }

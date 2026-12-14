@@ -81,6 +81,7 @@ private fun Home(language:()->Unit){
  val active by Processor.running.collectAsState()
  var importing by remember{mutableStateOf(false)}
  val initial=remember{(c as Activity).intent.takeIf{it.action==Intent.ACTION_SEND}?.getStringExtra(Intent.EXTRA_TEXT)}
+ val permissionForCapture=rememberLauncherForActivityResult(RequestPermission()){ }
  var showLink by rememberSaveable{mutableStateOf(initial!=null)}
  var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
  var speed by rememberSaveable{mutableFloatStateOf(1f)}
@@ -116,6 +117,10 @@ private fun Home(language:()->Unit){
     select.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
        addCategory(Intent.CATEGORY_OPENABLE);type="video/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
     })
+ }
+ LaunchedEffect(showLink){
+    if(showLink && Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+       permissionForCapture.launch(android.Manifest.permission.POST_NOTIFICATIONS)
  }
  if(showLink)AlertDialog(onDismissRequest={showLink=false},title={Text("YouTube")},text={
    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -195,6 +200,7 @@ private fun Home(language:()->Unit){
  var confirm by remember{mutableStateOf(false)}
  var format by rememberSaveable{mutableStateOf(Format.PDF)}
  var busy by remember{mutableStateOf("")}
+ var pendingPrint by remember{mutableStateOf<Format?>(null)}
  var crop by remember{mutableStateOf(false)}
  var askReset by remember{mutableStateOf(false)}
  val selected=slides.find{it.id==detail}
@@ -212,6 +218,22 @@ private fun Home(language:()->Unit){
        finally{busy=""}
      }
    }
+ }
+ fun requestFile(f:Format){
+            format=f
+            saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+               addCategory(Intent.CATEGORY_OPENABLE)
+               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";else->"application/octet-stream"}
+               putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+               putExtra(Intent.EXTRA_TITLE,p.title+"-"+f.name+"."+f.ext)
+            })
+ }
+ pendingPrint?.let{choice->
+    AlertDialog(onDismissRequest={pendingPrint=null},
+      title={Text(choice.label)},text={Text(t("For text slides only. This changes brightness and may alter clinical images. Original files are preserved.",
+      "للشرائح النصية فقط. تعديل السطوع قد يؤثّر على الصور الطبية. الصور الأصلية تبقى محفوظة."))},
+      confirmButton={TextButton({pendingPrint=null;requestFile(choice)}){Text(t("Export","تصدير"))}},
+      dismissButton={TextButton({pendingPrint=null}){Text(t("Cancel","إلغاء"))}})
  }
  val matches by produceState<List<Long>?>(null,query,slides.size,slides.hashCode()){
     val words=tokens(normalize(query))
@@ -274,13 +296,7 @@ private fun Home(language:()->Unit){
         if(!p.live && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if(slides.any{!it.hidden})Format.entries.forEach{f->
           OutlinedButton({
-            format=f
-            saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
-               addCategory(Intent.CATEGORY_OPENABLE)
-               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";else->"application/octet-stream"}
-               putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-               putExtra(Intent.EXTRA_TITLE,p.title+"-"+f.name+"."+f.ext)
-            })
+            if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)
           }){Text(f.label)}
         }
         if(!p.live)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}

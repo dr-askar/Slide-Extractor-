@@ -82,6 +82,7 @@ fun decode(c:Context,p:Project,keep:()->Boolean,consume:Consumer){
  val e=MediaExtractor()
  var codec:MediaCodec?=null
  var next=p.pos
+ var insideConsumer=false
  try{
    e.setDataSource(c,Uri.parse(p.uri),null)
    val track=(0 until e.trackCount).first{
@@ -115,7 +116,9 @@ fun decode(c:Context,p:Project,keep:()->Boolean,consume:Consumer){
            val img=checkNotNull(d.getOutputImage(i))
            img.use{
               check(img.format==ImageFormat.YUV_420_888)
+              insideConsumer=true
               next=ms+consume(ms){size->img.rgb(size,rot)}
+              insideConsumer=false
            }
         }
         if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0) break
@@ -124,6 +127,7 @@ fun decode(c:Context,p:Project,keep:()->Boolean,consume:Consumer){
    if(next==p.pos && p.duration-next>1000) error("No decoded images")
    return
  } catch(ex:Exception){
+   if(insideConsumer)throw ex
    if(ex !is MediaCodec.CodecException && ex !is IllegalStateException &&
        ex !is IllegalArgumentException && ex !is java.io.IOException &&
        ex !is NoSuchElementException && ex !is IndexOutOfBoundsException) throw ex

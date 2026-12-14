@@ -167,7 +167,8 @@ class Processor:Service(){
          val thumb=warp(frame(400),manual)
          val a=signature(thumb);thumb.recycle()
          val r=if(p.auto && manual==full)layout.read(a) else Region()
-         val d=gate.offer(a,ms,r)
+         val empty=p.live && a.count{it>35}<N/250
+         val d=if(empty)null else gate.offer(a,ms,r)
          if(d!=null){
             finish()
             pending=d
@@ -178,7 +179,7 @@ class Processor:Service(){
               flag=if(r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
          }
          val s=active
-         if(s!=null && !gate.probing){
+         if(s!=null && !empty && !gate.probing){
            val score=quality(a,r)
            if(score>best*1.12){
              val b=frame(1920)

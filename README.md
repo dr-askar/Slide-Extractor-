@@ -40,7 +40,7 @@ The device test uses a synthetic nine-second lecture. It checks decoding, stable
 
 ## Limitations
 
-This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallback. Codec support, speed and thermal behavior depend on the device. Changing layouts and PiP use motion and edge heuristics. Aggressive motion can hide real changes, and short slides may be missed. No guaranteed recovery of glare, hidden pixels, moving-camera stabilization or automatic speaker detection. No destructive color enhancement. Verify before deleting source files. Large exports should stay in the foreground. The APK is an early test build.
+This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallback. Codec support, speed and thermal behavior depend on the device. Changing layouts and PiP use motion and edge heuristics. Aggressive motion can hide real changes, and short slides may be missed. No guaranteed recovery of glare, hidden pixels, moving-camera stabilization or automatic speaker detection. Ink saver and whiteboard contrast are optional PDF-only transformations. They can alter diagnostic images. Use the standard PDF to preserve source colors. Verify before deleting source files. Large exports should stay in the foreground. The APK is an early test build.
 
 ## Third-party components
 
