@@ -102,6 +102,10 @@ private class Playback(c:Context,p:Project,projection:MediaProjection):AutoClose
          }
        }
      }
+   }catch(_:SecurityException){
+     // The user can revoke playback capture between checking and starting.
+     file.delete()
+     Handler(Looper.getMainLooper()).post{c.message("Audio permission lost · أُلغي إذن الصوت")}
    }catch(_:Exception){file.delete()}finally{rec?.release()}
  }
  override fun close(){stop=true;thread.join(2500)}
