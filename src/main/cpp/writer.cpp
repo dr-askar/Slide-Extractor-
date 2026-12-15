@@ -41,8 +41,7 @@ Java_pro_slide_LocalWriter_open(JNIEnv *env, jobject, jstring path) {
         auto w = std::make_unique<Writer>();
         auto mp = llama_model_default_params();
         mp.n_gpu_layers = 0;
-        mp.use_mmap = true;
-        mp.use_mlock = false;
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP;
         const char *name = env->GetStringUTFChars(path, nullptr);
         if (!name) return 0;
         w->model.reset(llama_model_load_from_file(name, mp));
@@ -81,7 +80,7 @@ Java_pro_slide_LocalWriter_generate(JNIEnv *env, jobject owner, jlong handle, jb
         llama_memory_clear(llama_get_memory(ctx), true);
         std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
             llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
-        llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(64, 1.07f, 0, 0));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(w.vocab), 64, 1.07f, 0, 0));
         llama_sampler_chain_add(sampler.get(), llama_sampler_init_greedy());
         for (size_t pos = 0; pos < tokens.size(); pos += 128) {
             if (!allowed()) return nullptr;

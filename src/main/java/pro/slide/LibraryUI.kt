@@ -72,8 +72,8 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
             SpeechSettings(enabled)
             HorizontalDivider()
             Text(t("Study notes","صياغة للمراجعة"),fontWeight=FontWeight.Bold)
-            Text(t("Combine slide text and speech using Qwen3. Optional, 1.11 GB.",
-              "دمج نص الشريحة مع التفريغ باستخدام Qwen3. اختياري، ١٫١١ غيغابايت."),color=muted)
+            Text(t("Choose Qwen3 or Qwen3.5 to combine slide text and speech.",
+              "اختر Qwen3 أو Qwen3.5 لدمج نص الشريحة مع التفريغ."),color=muted)
             RewriteButton(enabled=enabled)
          }
       },confirmButton={TextButton({open=false}){Text(t("Done","تم"))}})

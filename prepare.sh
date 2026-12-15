@@ -25,12 +25,12 @@ sha256sum -c models.sha256
 
 # Pinned CPU-only llama.cpp. No inference weights or network client in this source bundle.
 mkdir -p vendor
-if [[ ! -f vendor/llama/.b7070 ]]; then
-  fetch https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b7070 "$tmp/llama.tar.gz"
-  echo "a47ccee872b5a931bfd888951a25b40c87743ff207730d5c2c1d38407fc01e89  $tmp/llama.tar.gz" | sha256sum -c
+if [[ ! -f vendor/llama-1.1.1/.ready ]]; then
+  fetch https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.1.1 "$tmp/llama.tar.gz"
+  echo "fc070bab744397dba8bff7caf1b14346ff6305418da6a456ac5b74e293e4ed7b  $tmp/llama.tar.gz" | sha256sum -c
   tar xzf "$tmp/llama.tar.gz" -C "$tmp"
-  rm -rf vendor/llama
-  mv "$tmp/llama.cpp-b7070" vendor/llama
-  touch vendor/llama/.b7070
+  rm -rf vendor/llama-1.1.1
+  mv "$tmp/llama.cpp-1.1.1" vendor/llama-1.1.1
+  touch vendor/llama-1.1.1/.ready
 fi
-cp vendor/llama/LICENSE src/main/assets/llama-LICENSE
+cp vendor/llama-1.1.1/LICENSE src/main/assets/llama-LICENSE

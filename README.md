@@ -1,20 +1,29 @@
-# SlideExtract Study 0.5
+# SlideExtract Study 0.5.1
 
 Early Android prototype for turning local lecture videos into study material. Kotlin, Compose Material 3, Room FTS4, MediaCodec, Tesseract and PDFBox. English and Arabic interface. Android 10+, 64-bit ARM or x86.
 
 ## الصياغة على الجهاز
 
-من **النماذج** افتح **نموذج الصياغة المحلي**. اختر تنزيل الملف بالمتصفح أو انقله من الكمبيوتر. بعد ذلك اضغط **اختيار ملف GGUF** واختر الملف دون فك ضغط. لا يلزم حساب. يظل بإمكانك استخراج الشرائح وتفريغ الصوت واستخدام الخلاصة دون هذا التنزيل. إصدار 0.5 التجريبي يُثبّت بجانب 0.4 ولا يستورد مشاريعه أو نماذجه تلقائياً.
+يمكن تثبيت تحديث 0.5.1 فوق نسخة 0.5 الموقعة بالمفتاح نفسه. أبقِ النسخة القديمة مثبتة أثناء التحديث للحفاظ على المشاريع. افتح **النماذج** ثم **نموذج الصياغة المحلي**. إذا كان لديك ملف GGUF، اضغط **اختيار ملف GGUF** واختره من التنزيلات بعد اكتمال التنزيل. يحدّد التطبيق الإصدار بالبصمة والحجم الدقيق. لا يلزم تنزيل الملف مرة أخرى عند تبديل النماذج المثبّتة.
+
+للاستخدام الخفيف اختر Qwen3 1.7B. لتجربة النموذج الأحدث اختر Qwen3.5 2B الذي يحتاج ذاكرة أكبر. عند نقص البيانات تأكّد من انتهاء التنزيل أو جرّب مدير ملفات آخر. عند اختلاف البصمة مع تطابق الحجم نزّل الملف المحدّد من جديد. لا يتم استبدال نموذج مثبّت بأي ملف فشل التحقق منه.
 
 فعّل قراءة النص وتفريغ الصوت، ثم افتح شريحة واضغط **صياغة ذكية** أو اختر **صياغة المحاضرة**. حدّد لغة النتيجة. تظهر الصياغة كمسودة. اختر **مراجعة وتعديل** وقارنها بالمصدرين قبل الاعتماد. الصياغة المعتمدة تظهر في البحث وتصدير PDF + Notes وMarkdown. حفظ المسودة يزيل الاعتماد. إذا عدّلت النص الأصلي أعد الصياغة.
 
-## Local writing in 0.5
+## Local writing in 0.5.1
 
 The prototype uses application ID `pro.slide.extract.notebook` and runs alongside 0.4. Keep 0.4 for its existing projects. Export what you need before uninstalling any build. Model files live in each app's private storage.
 
-Open **Models → Local writing model**. Use **Download in browser** for the [exact Qwen3 1.7B Q4_K_M file](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf?download=true) or transfer it from another device. Choose **Select local GGUF**. The private import needs 1.25 GB free in addition to the download. It accepts 1,107,409,472 bytes with SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`. The app has no Internet permission. The external browser receives a fixed download URL only when requested. No lecture content, user key or account is required. Remove the local model in the same dialog to reclaim space.
+Install a matching signed APK over 0.5 without uninstalling it. Use **Models → Local writing model → Select local GGUF** to reuse a completed download. If you already imported the original model, the update detects that private copy automatically. Both models can coexist. Only one loads for a writing job. Choose the installed alternative and tap **Use this model** to switch.
 
-Finish OCR and speech first. **Draft a note** handles one slide, **Draft lecture notes** skips existing current drafts and hidden slides. The input combines OCR and timestamp-aligned speech, including additional occurrences of a repeated slide. With only one source, generation uses that source. Pick Arabic, German, English or automatic. CPU generation uses llama.cpp b7070 with memory mapping and a 2048-token window. Long sources are split into sections. Start with one slide on a phone. An initial available RAM check, battery and heat checks may pause work. Restart the batch to pick up completed slides. The real cost in time and memory depends on hardware.
+| Verified Q4_K_M file | Exact size in bytes | SHA-256 |
+| --- | ---: | --- |
+| [Qwen3 1.7B](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf?download=true) | 1,107,409,472 | `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897` |
+| [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf?download=true) | 1,280,835,840 | `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223` |
+
+Files can be transferred offline or downloaded in an external browser. The APK has no Internet permission. Each import reserves space for the private copy and allows a safety margin. Keep 1.25 GB or 1.40 GB free respectively after downloading. The rounded browser size does not establish completeness. The importer detects both packs from their actual bytes and digest, independent of the file name. A truncated stream that was reported complete is re-opened once via a file descriptor. If that still fails, compare the read and expected byte counts in the dialog or use the other picker. A different checksum at exactly the expected size requires a fresh verified copy. No failed import replaces a working model.
+
+Finish OCR and speech first. **Draft a note** handles one slide, **Draft lecture notes** skips existing current drafts and hidden slides. The input combines OCR and timestamp-aligned speech, including additional occurrences of a repeated slide. With only one source, generation uses that source. Pick Arabic, German, English or automatic. CPU generation uses llama.cpp v1.1.1 with memory mapping and a 2048-token window. Long sources are split into sections. Start with one slide on a phone. An initial available RAM check, battery and heat checks may pause work. Restart the batch to pick up completed slides. The real cost in time and memory depends on hardware.
 
 Generated drafts can misstate numbers, terminology, laterality and negation. Lines with recognized paired eye labels and values are kept verbatim. Heuristic checks flag some omissions and mismatches. Edit unrecognized new numerals before approval. These checks cannot verify factual accuracy. Compare both sources and approve each slide individually. Only current, approved text enters search, Markdown and the PDF + Notes panel. A changed input invalidates approval. Markdown includes full text, while long notes can run past the fixed PDF panel. TXT is the original transcript.
 
@@ -96,4 +105,4 @@ Run `bash fixture.sh` before `gradle connectedDebugAndroidTest`. CI additionally
 
 For a smaller ARM64-only package run `gradle -Pphone assembleDebug`. Use the default build for x86_64 emulator tests.
 
-On the CI emulator, a push containing `[test-writer]` in the head commit message also runs `test-writer.sh`. This extra test downloads the pinned GGUF to the build host and verifies the checksum before transferring it to a fresh emulator. It exercises import, inference, protection of paired measurements and Arabic UI with synthetic inputs. Only the test screenshots are uploaded as a separate preview artifact. The test removes the imported model. Ordinary builds omit the extra 1.11 GB download.
+On the CI emulator, a push containing `[test-writer]` in the head commit message also runs `test-writer.sh`. This extra test verifies both GGUF downloads on the build host and transfers them to a fresh Android emulator. It exercises the system Downloads picker for the original model, automatic detection of the newer file, local inference with both, paired measurements and the Arabic UI using synthetic inputs. Only the test screenshots are uploaded as a separate preview artifact. The test removes both imported models. Ordinary builds omit the extra model downloads.

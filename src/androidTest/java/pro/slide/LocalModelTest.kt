@@ -2,6 +2,8 @@ package pro.slide
 
 import android.graphics.*
 import android.net.Uri
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,7 +24,11 @@ class LocalModelTest {
     val c=inst.targetContext
     val input=File(c.filesDir,"test-writer.gguf")
     assertFalse(c.hasWriter())
-    assertEquals(WRITER_BYTES,input.length())
+    val original=WriterPack.ORIGINAL
+    val newer=WriterPack.NEWER
+    val next=File(c.filesDir,"test-next.gguf")
+    assertEquals(original.bytes,input.length())
+    assertEquals(newer.bytes,next.length())
     val db=Library.of(c)
     val p=Project(uri="pictures",title="OCT • متابعة الفحص",duration=0,state="Complete")
     val file=File(c.cacheDir,"study-slide.jpg")
@@ -43,7 +49,7 @@ class LocalModelTest {
     val raw=db.write(Slide(project=p.id,time=0,path=file.path,text="IOP OD 18 mmHg · OS 14 mmHg. OCT: RNFL",
       transcript="The lecturer compared the OCT with last year's scan and reported no change in the left eye.",spoken=true))
     val automation=inst.uiAutomation
-    fun tap(label:String){
+    fun tap(label:String,external:Boolean=false){
        val end=SystemClock.elapsedRealtime()+12000
        fun search(node:AccessibilityNodeInfo):Boolean{
           if(node.text?.toString()?.contains(label)==true){
@@ -57,10 +63,12 @@ class LocalModelTest {
           return false
        }
        while(SystemClock.elapsedRealtime()<end){
-          if(automation.rootInActiveWindow?.let(::search)==true)return
+          val root=automation.rootInActiveWindow
+          if(root!=null && (!external || root.packageName!=c.packageName) && search(root))return
           SystemClock.sleep(200)
        }
-       fail("Missing control "+label)
+       val root=automation.rootInActiveWindow
+       fail("Missing control "+label+" in "+root?.packageName)
     }
     fun capture(name:String){
        inst.waitForIdleSync()
@@ -70,10 +78,47 @@ class LocalModelTest {
        File(c.cacheDir,name).outputStream().use{out->picture.compress(Bitmap.CompressFormat.PNG,100,out)}
        picture.recycle()
     }
+    val download=checkNotNull(c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+       ContentValues().apply{
+          put(MediaStore.MediaColumns.DISPLAY_NAME,original.fileName)
+          put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream")
+          put(MediaStore.MediaColumns.IS_PENDING,1)
+       }))
     try{
-       importWriter(c,Uri.fromFile(input),{true}){}
-       assertTrue(c.hasWriter())
+       // Use the system Downloads provider and the actual picker, not file://.
+       checkNotNull(c.contentResolver.openOutputStream(download)).use{out->
+          input.inputStream().use{assertEquals(original.bytes,it.copyTo(out,131072))}
+       }
+       // Keep the length at exactly 1,107,409,472 but corrupt one byte.
+       // The old release used the same message for this and an early EOF.
+       java.io.RandomAccessFile(input,"rw").use{
+          it.seek(original.bytes-1)
+          val last=it.readUnsignedByte()
+          it.seek(original.bytes-1)
+          it.writeByte(last xor 1)
+       }
+       val invalid=assertThrows(PackError::class.java){
+          importWriter(c,Uri.fromFile(input),original,{true}){}
+       }
+       assertEquals(ImportProblem.DIGEST,invalid.issue)
+       assertEquals(original.bytes,invalid.actualBytes)
+       assertFalse(c.hasWriter())
+       assertFalse(File(c.noBackupFilesDir,"writer.part").exists())
        input.delete()
+       c.contentResolver.update(download,ContentValues().apply{
+          put(MediaStore.MediaColumns.IS_PENDING,0)
+       },null,null)
+       ActivityScenario.launch(MainActivity::class.java).use{
+          tap("Models")
+          tap("Local writing model")
+          tap("Select local GGUF")
+          tap("Qwen3-1.7B",external=true)
+          val deadline=SystemClock.elapsedRealtime()+120000
+          while(!c.hasWriter() && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(300)
+          assertEquals(original,c.activeWriter())
+          capture("Verified.png")
+       }
+       assertTrue(c.hasWriter())
        writeNotes(c,p,db,0,"ar",{true}){}
        val s=checkNotNull(db.slide(raw.id))
        assertEquals(raw.text,s.text)
@@ -81,8 +126,28 @@ class LocalModelTest {
        assertTrue("No draft: "+db.project(p.id)?.state,s.currentDraft().startsWith(raw.text))
        assertTrue(s.draft,s.draft.count{it in '\u0621'..'\u064A'}>8)
        assertTrue(s.approvedNote().isEmpty())
+       // Deliberately leave the original profile selected. Content identifies
+       // the newer weights automatically. Switching keeps both private copies.
+       assertEquals(newer,importWriter(c,Uri.fromFile(next),original,{true}){})
+       next.delete()
+       assertEquals(newer,c.activeWriter())
+       assertTrue(original.installed(c))
+       db.write(raw)
+       writeNotes(c,p,db,raw.id,"ar",{true}){}
+       val second=checkNotNull(db.slide(raw.id))
+       assertTrue(second.draft,second.currentDraft().startsWith(raw.text))
+       assertTrue(second.draft,second.draft.count{it in '\u0621'..'\u064A'}>8)
+       assertTrue(second.approvedNote().isEmpty())
+       c.selectWriter(original)
+       assertEquals(original,c.activeWriter())
+       c.selectWriter(newer)
        ActivityScenario.launch(MainActivity::class.java).use{
           tap("عربي")
+          tap("النماذج")
+          tap("نموذج الصياغة المحلي")
+          capture("Models.png")
+       }
+       ActivityScenario.launch(MainActivity::class.java).use{
           capture("Library.png")
           tap("OCT")
           tap("00:00:00")
@@ -104,7 +169,9 @@ class LocalModelTest {
        }
     }finally{
        db.clear(p.id);db.remove(p.id)
-       file.delete();input.delete();c.writerFile().delete()
+       c.contentResolver.delete(download,null,null)
+       file.delete();input.delete();next.delete()
+       WriterPack.entries.forEach{it.file(c).delete()}
     }
  }
 }
