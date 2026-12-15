@@ -40,6 +40,32 @@ class NotesTest {
       assertEquals(1,Regex("/no_think").findAll(prompt).count())
       assertFalse(prompt.contains("/think</"))
    }
+   @Test fun singleSourceHasNoInventedSecondSpeaker(){
+      val line="Messung 18 mmHg. Vorjahreswert 18 mmHg."
+      assertFalse(studyPrompt(line,"","de").contains("Vortrag"))
+      assertFalse(studyPrompt("","صوت","ar").contains("الشريحة"))
+      assertEquals(line,groundSingleSource(line,"","**Vortrag** Der Wert war gleich."))
+      assertEquals(line,groundSingleSource(line,"","Der Patient zeigt einen Wert von 18 mmHg."))
+      assertEquals("نص",groundSingleSource("نص","","وقال المحاضر شيئاً آخر"))
+      assertEquals("talk",groundSingleSource("","talk","The slide shows a chart."))
+      assertEquals("شرح",groundSingleSource("","شرح","تُظهر الشريحة القيم."))
+   }
+   @Test fun rejectReversedNegationOrSideBeforeDraft(){
+      val input="No change in the left eye."
+      assertFalse(preserveMeaning(input,"هناك تغير في العين اليسرى"))
+      assertFalse(preserveMeaning(input,"لا تغير في العين اليمنى"))
+      assertFalse(preserveMeaning(input,"لا تغير في العين اليسرى، والقياس 18."))
+      assertTrue(preserveMeaning(input,"لم يتغير شيء في العين اليسرى"))
+      assertTrue(preserveMeaning(input,"Linkes Auge unverändert."))
+      assertTrue(preserveMeaning(input,"أفاد بعدم وجود تغير في العين اليسرى."))
+      assertTrue(preserveMeaning("The value hasn't changed.","لم تتغير القيمة."))
+      assertFalse(preserveMeaning("IOP 18","IOP 19"))
+   }
+   @Test fun preserveSupportedAttributions(){
+      assertEquals("Laut Vortrag",groundSingleSource("Folie","Bericht","Laut Vortrag"))
+      assertEquals("Der Patient",groundSingleSource("Ein Patient","","Der Patient"))
+      assertEquals("No change",groundSingleSource("Unchanged","","No change"))
+   }
    @Test fun unseenScriptWithScientificSymbols(){
       assertTrue(strayScript("قارن البيانات","قارن 두 جدول","ar"))
       assertFalse(strayScript("الجدول OCT","OCT وقياس 12 µm وβ","ar"))

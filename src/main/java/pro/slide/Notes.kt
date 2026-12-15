@@ -15,26 +15,6 @@ fun Slide.currentDraft()=draft.takeIf{it.isNotBlank() && sourceKey==sourceId()}.
 fun Slide.approvedNote()=if(approved)currentDraft()else ""
 fun Slide.canWrite()=text.count{it.isLetter()}>3 || transcript.count{it.isLetter()}>3
 
-// Normalize decimal commas and Arabic digits for checking only. Never change
-// the raw strings shown to the user or silently substitute a clinical value.
-fun valuesIn(s:String):List<String>{
-    val cleaned=cleanSource(s).map{if(it.isDigit())it.digitToInt().digitToChar()else it}.joinToString("")
-      .replace('٫','.').replace('،',',').replace('−','-').replace('٪','%')
-      .replace(Regex("""(?<=\d)\s+(?=%)"""),"")
-    return Regex("""[<>≤≥±+-]?\d+(?:[.,]\d+)?%?""").findAll(cleaned)
-        .map{it.value.replace(',','.')}.toList()
-}
-
-private val cueWords=listOf(
-    Regex("""\b(no|not|never|without|nicht|kein(?:e|en|er|em|es)?|ohne|لا|لم|لن|ليس|دون|بدون|غير|ولا|ولم)\b"""),
-    Regex("""\b(left|os|link(?:e|en|es|s)?|و?اليسرى|و?اليسار|و?الأيسر|يسرى)\b"""),
-    Regex("""\b(right|od|recht(?:e|en|es|s)?|و?اليمنى|و?اليمين|و?الأيمن|يمنى)\b""")
-)
-private val accents=Regex("[ً-ٟـ]")
-fun cues(s:String):List<Boolean>{
-    val words=s.lowercase().replace(accents,"")
-    return cueWords.map{it.containsMatchIn(words)}
-}
 fun Slide.readableText()=text.takeUnless{it==stamp(time)}.orEmpty()
 data class Review(val added:Set<String>,val omitted:Set<String>,val diverge:Boolean,
    val languageMismatch:Boolean,val meaningCheck:Boolean)
