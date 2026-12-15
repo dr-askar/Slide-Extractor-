@@ -14,8 +14,10 @@ adb install -r -t build/outputs/apk/androidTest/debug/*.apk
 adb shell run-as "$app" mkdir -p files
 adb shell -T "run-as $app sh -c 'cat > files/test-writer.gguf'" < "$model"
 adb shell am instrument -w -e class pro.slide.LocalModelTest -e writer true "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee build/writer-result.txt
-grep -q 'OK (1 test)' build/writer-result.txt
-for name in Compact Library Study; do
+for name in Library Study Compact; do
+   if ! adb shell run-as "$app" ls "cache/$name.png" >/dev/null; then continue; fi
    adb exec-out run-as "$app" cat "cache/$name.png" > "build/qa/$name.png"
    test -s "build/qa/$name.png"
 done
+grep -q 'OK (1 test)' build/writer-result.txt
+for name in Library Study Compact; do test -s "build/qa/$name.png"; done

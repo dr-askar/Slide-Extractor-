@@ -83,17 +83,24 @@ class LocalModelTest {
        assertTrue(s.approvedNote().isEmpty())
        ActivityScenario.launch(MainActivity::class.java).use{
           tap("عربي")
-          capture("Compact.png")
-          fun display(command:String){
-             android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use{it.readBytes()}
-             SystemClock.sleep(1200)
-          }
-          display("wm size 1080x2280")
-          display("wm density 420")
           capture("Library.png")
           tap("OCT")
           tap("00:00:00")
           capture("Study.png")
+       }
+       // Change display settings only between activities. On Android 11 a
+       // density change can invalidate the accessibility tree mid-navigation.
+       fun display(command:String){
+          android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use{it.readBytes()}
+          SystemClock.sleep(1200)
+       }
+       try{
+          display("wm size 640x1280")
+          display("wm density 320")
+          ActivityScenario.launch(MainActivity::class.java).use{capture("Compact.png")}
+       }finally{
+          display("wm density reset")
+          display("wm size reset")
        }
     }finally{
        db.clear(p.id);db.remove(p.id)

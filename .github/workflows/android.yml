@@ -33,13 +33,14 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
+          profile: pixel_4
           ram-size: 4096M
           disk-size: 7G
           script: |
             gradle connectedDebugAndroidTest
             bash test-writer.sh
       - uses: actions/upload-artifact@v4
-        if: contains(github.event.head_commit.message, '[test-writer]')
+        if: always() && contains(github.event.head_commit.message, '[test-writer]')
         with:
           name: SlideExtract-UI
           path: build/qa/*.png
