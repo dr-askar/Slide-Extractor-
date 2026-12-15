@@ -27,7 +27,11 @@ data class Slide(
  val text:String="", val boxes:String="[]", val quality:Int=100,
  val hidden:Boolean=false, val note:String="", val flag:String="", val crop:String="",
  val transcript:String="",val summary:String="",val spoken:Boolean=false,
- @ColumnInfo(defaultValue="0") val repeatOf:Long=0
+ @ColumnInfo(defaultValue="0") val repeatOf:Long=0,
+ @ColumnInfo(defaultValue="''") val draft:String="",
+ @ColumnInfo(defaultValue="''") val sourceKey:String="",
+ @ColumnInfo(defaultValue="''") val draftLanguage:String="",
+ @ColumnInfo(defaultValue="0") val approved:Boolean=false
 )
 
 @Fts4(tokenizer=FtsOptions.TOKENIZER_UNICODE61)
@@ -47,6 +51,7 @@ abstract class Store {
  @Query("SELECT * FROM Slide WHERE project=:id AND (hidden=0 OR repeatOf>0) ORDER BY time") abstract fun timeline(id:Long):List<Slide>
  @Query("SELECT time FROM Slide WHERE project=:id AND hidden=1 AND flag='Build step' ORDER BY time") abstract fun buildTimes(id:Long):List<Long>
  @Query("SELECT count(*) FROM Slide WHERE project=:id AND quality<0 AND hidden=0") abstract fun pendingOcr(id:Long):Int
+ @Query("SELECT * FROM Slide WHERE id=:id") abstract fun slide(id:Long):Slide?
  @Query("SELECT rowid FROM Words WHERE Words MATCH :q") abstract fun matches(q:String):List<Long>
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun put(s:Slide):Long
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun index(w:Words)
@@ -55,9 +60,15 @@ abstract class Store {
  @Query("DELETE FROM Project WHERE id=:id") abstract fun remove(id:Long)
  @Transaction open fun clear(id:Long){ clearIndex(id); clearSlides(id) }
  @Transaction open fun write(s:Slide):Slide {
-   val id=put(s)
-   index(Words(id.toInt(), normalize(s.text+" "+s.note+" "+s.transcript)))
-   return s.copy(id=id)
+   val old=if(s.id>0)slide(s.id)else null
+   val changed=old!=null && (old.text!=s.text || old.transcript!=s.transcript || old.repeatOf!=s.repeatOf)
+   val fresh=if(changed)s.copy(approved=false)else s
+   val id=put(fresh)
+   index(Words(id.toInt(),normalize(s.text+" "+s.note+" "+s.transcript+" "+if(fresh.approved)fresh.draft else "")))
+   if(changed && old!=null && old.repeatOf!=0L)slide(old.repeatOf)?.let{
+      if(it.approved)write(it.copy(approved=false))
+   }
+   return fresh.copy(id=id)
  }
  @Transaction open fun commit(p:Project,s:Slide, prior:Slide?):Slide {
    if(prior!=null) write(prior)
@@ -73,7 +84,7 @@ abstract class Store {
  }
 }
 
-@Database(entities=[Project::class,Slide::class,Words::class],version=5,exportSchema=false)
+@Database(entities=[Project::class,Slide::class,Words::class],version=6,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun store():Store
  companion object {
@@ -102,6 +113,13 @@ abstract class Library:RoomDatabase(){
            db.execSQL("ALTER TABLE Project ADD COLUMN captions INTEGER NOT NULL DEFAULT 0")
            db.execSQL("ALTER TABLE Project ADD COLUMN soundUri TEXT NOT NULL DEFAULT ''")
            db.execSQL("ALTER TABLE Project ADD COLUMN offsetMs INTEGER NOT NULL DEFAULT 0")
+        }
+       },object:androidx.room.migration.Migration(5,6){
+        override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){
+           db.execSQL("ALTER TABLE Slide ADD COLUMN draft TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN sourceKey TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN draftLanguage TEXT NOT NULL DEFAULT ''")
+           db.execSQL("ALTER TABLE Slide ADD COLUMN approved INTEGER NOT NULL DEFAULT 0")
         }
        }).build().also{instance=it}
   }).store()

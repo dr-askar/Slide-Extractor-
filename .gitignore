@@ -16,3 +16,7 @@ src/androidTest/assets/*.m4a
 src/androidTest/assets/*.zip
 src/androidTest/assets/mixed.png
 src/androidTest/assets/ci-emulator
+.cxx/
+vendor/
+src/main/assets/llama-LICENSE
+src/androidTest/assets/*.gguf

@@ -5,10 +5,10 @@ import kotlin.math.*
 
 // A term or a sign can change the meaning of an otherwise identical lecture slide.
 private val critical=Regex("""[+−<>≥≤±%=/–-]|\p{N}+(?:[.,٫]\p{N}+)*|\b(?:od|os|ou|right|left|no|not|without|negative|positive|links|rechts|kein\w*|nicht|ohne|لا|ليس|لم|بدون|ايمن|ايسر|يمين|يسار)\b""")
-private fun protectedTerms(s:String)=critical.findAll(normalize(s)).map{it.value}.toList()
+internal fun protectedTerms(s:String)=critical.findAll(normalize(s)).map{it.value}.toList()
 
 fun repeated(a:IntArray,b:IntArray,first:String,second:String):Boolean{
- if(protectedTerms(first)!=protectedTerms(second))return false
+ if(protectedTerms(first)!=protectedTerms(second) || cues(first)!=cues(second))return false
  val t1=tokens(normalize(first));val t2=tokens(normalize(second))
  val sameText=t1==t2 && t1.isNotEmpty()
  // Find a small global translation on a decimated grid before measuring

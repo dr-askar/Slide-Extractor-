@@ -19,10 +19,11 @@ class Voice(c:Context,lang:String):AutoCloseable {
         decoder="$prefix-decoder.int8.onnx",language=if(lang=="auto")"" else lang,task="transcribe"),
      tokens="$prefix-tokens.txt",numThreads=2,modelType="whisper")))
  fun recognize(samples:FloatArray):String {
-   if(samples.size<4000 || samples.none{abs(it)>.009f})return ""
+   val window=speechWindow(samples)
+   if(window.isEmpty())return ""
    val stream=asr.createStream()
    try {
-      stream.acceptWaveform(samples,16000)
+      stream.acceptWaveform(window,16000)
       asr.decode(stream)
       return asr.getResult(stream).text.trim()
    }finally{stream.release()}

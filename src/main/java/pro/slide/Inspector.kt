@@ -118,8 +118,12 @@ import kotlin.math.*
      if(!p.photos && (!p.screen || p.soundUri.isNotEmpty()))FilledTonalButton({if(p.live && !p.screen)youtubeLink(p.uri)?.let{c.openLecture(it,s.time)} else play=!play}){Text(if(play)t("Image","الصورة")else if(p.audioOnly||p.screen)t("▶ Play","▶ استماع")else t("▶ Video","▶ الفيديو"))}
    }
    if(!p.live && p.source.isNotBlank())TextButton({youtubeLink(p.source)?.let{c.openLecture(it,s.time+it.start)}}){Text("YouTube ↗")}
+   val combined=remember(s,all){s.withRepeats(all)}
    if(play && p.screen)Movie(p.copy(uri=p.soundUri),s.time+p.offsetMs)
-   else if(play)Movie(p,s.time)else StudyPane(s.withRepeats(all))
+   else if(play)Movie(p,s.time)else StudyPane(combined)
+   DraftNote(p,combined,!busy && Processor.running.collectAsState().value==null){updated->
+      edit{db.write(s.copy(draft=updated.draft,approved=updated.approved,note=note))}
+   }
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    Row(Modifier.horizontalScroll(rememberScrollState())){
      if(s.spoken)TextButton({speechEdit=s.transcript},enabled=!busy){Text(t("Correct transcript","تصحيح التفريغ"))}

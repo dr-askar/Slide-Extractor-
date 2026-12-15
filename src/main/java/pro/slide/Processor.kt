@@ -51,6 +51,21 @@ class Reader(c:Context,lang:String):AutoCloseable {
      val lines=JSONArray(chosen.boxes)
      var attempts=0
      var improved=false
+     fun readBox(row:JSONArray)=Reading(row.getString(0),row.getInt(1),row.getInt(2),
+           row.getInt(3),row.getInt(4),row.optInt(5,100))
+     val alternatives=candidates.filter{it!==chosen}.map{other->
+        val set=JSONArray(other.boxes)
+        List(minOf(set.length(),350)){i->readBox(set.getJSONArray(i))}
+     }
+     if(alternatives.isNotEmpty())for(i in 0 until minOf(350,lines.length())){
+        val box=lines.getJSONArray(i)
+        val original=readBox(box)
+        val better=original.best(alternatives)
+        if(better!=original){
+           box.put(0,better.words).put(5,better.confidence)
+           improved=true
+        }
+     }
      val order=(0 until lines.length()).sortedBy{lines.getJSONArray(it).optInt(5,100)}
      for(i in order){
         val line=lines.getJSONArray(i)
@@ -67,8 +82,7 @@ class Reader(c:Context,lang:String):AutoCloseable {
         val retry=try{pass(part,s,1f,TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)}
                   finally{if(part!==enhanced)part.recycle()}
         val text=retry.text.trim()
-        if(retry.quality>=maxOf(65,conf+9) && text.length.toDouble() in old.length*.65..maxOf(12.0,old.length*1.6)
-            && text.any{it.isLetter()} && text.filter{it.isDigit()}==old.filter{it.isDigit()}){
+        if(retry.quality>=maxOf(65,conf+9) && eligible(old,text)){
            line.put(0,text).put(5,retry.quality)
            improved=true
         }
@@ -187,6 +201,11 @@ class Processor:Service(){
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
+           if(i?.action=="rewrite"){
+              writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
+                 i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))}
+              return@launch
+           }
            if(i?.action=="captions"){
               require(p.screen && p.captions)
               readStrips(this@Processor,p,db,i.getStringExtra("crop").orEmpty(),i.getStringExtra("lang")?:p.language,
@@ -284,7 +303,9 @@ class Processor:Service(){
          }
          val old=prior
          val merge=reader!=null && p.collapse && old!=null && buildAllowed(old.text,s.text,pending!!)
-         if(merge) s=s.copy(flag="Final build")
+         if(merge){
+            s=s.copy(flag="Final build")
+         }
          saved=saved.copy(pos=s.time+1)
          prior=db.commit(saved,s,if(merge)old?.copy(hidden=true,flag="Build step") else null)
          active=null

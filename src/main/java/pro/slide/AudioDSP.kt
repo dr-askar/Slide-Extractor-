@@ -120,3 +120,32 @@ fun joinSpeech(before:String,after:String,overlap:Boolean):String{
  }
  return a+"\n"+b
 }
+
+// Applied after the timestamp partition. Trimming here must never move a
+// slide boundary. Keep 320 ms of context on each side of detected speech.
+fun speechWindow(input:FloatArray):FloatArray{
+   if(input.size<4000)return FloatArray(0)
+   var last=input.first()
+   var filtered=0f
+   val data=FloatArray(input.size)
+   val block=320
+   val rms=FloatArray((input.size+block-1)/block)
+   for(i in input.indices){
+      val x=input[i]
+      filtered=.979f*(filtered+x-last)
+      last=x
+      data[i]=filtered
+      rms[i/block]+=filtered*filtered
+   }
+   for(i in rms.indices)rms[i]=sqrt(rms[i]/block)
+   val ordered=rms.sortedArray()
+   val floor=ordered[ordered.size/10]
+   val threshold=(floor*2.2f).coerceIn(.0012f,.007f)
+   val edge=if(ordered.last()<threshold*1.5f).0012f else threshold
+   if(rms.count{it>=edge}<4)return FloatArray(0)
+   val first=rms.indexOfFirst{it>=edge}
+   val end=rms.indexOfLast{it>=edge}
+   val from=if(first<40)0 else (first-16)*block
+   val to=if(end>rms.lastIndex-40)data.size else minOf(data.size,(end+17)*block)
+   return if(from==0 && to==data.size)data else data.copyOfRange(from,to)
+}

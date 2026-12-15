@@ -11,6 +11,37 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 
 class OfflineTest {
+ @Test fun noteReviewAndSearch(){
+   System.loadLibrary("slidenotes")
+   val c=InstrumentationRegistry.getInstrumentation().targetContext
+   val db=Library.of(c)
+   val p=Project(uri="pictures",title="Review",duration=0)
+   val img=File(c.cacheDir,"source.jpg")
+   val picture=Bitmap.createBitmap(640,320,Bitmap.Config.ARGB_8888)
+   storeImage(picture,img)
+   picture.recycle()
+   db.save(p)
+   try{
+      val original=db.write(Slide(project=p.id,time=0,path=img.path,text="OCT",transcript="spoken words"))
+      val candidate=db.write(original.copy(draft="Editedstudytext",sourceKey=original.sourceId()))
+      fun md(s:Slide):String{
+         val file=File(c.cacheDir,"study.zip")
+         export(c,p,listOf(s),Format.MD,Uri.fromFile(file)){}
+         return ZipFile(file).use{it.getInputStream(it.getEntry("Lecture.md")).reader().readText()}
+      }
+      assertFalse(md(candidate).contains("Editedstudytext"))
+      assertFalse(db.matches("editedstudytext").contains(candidate.id))
+      val accepted=db.write(candidate.revised(candidate.draft,true))
+      assertTrue(md(accepted).contains("Editedstudytext"))
+      assertTrue(md(accepted).contains("spoken words"))
+      assertTrue(db.matches("editedstudytext").contains(accepted.id))
+      val changed=db.write(accepted.copy(transcript="corrected"))
+      assertFalse(changed.approved)
+      assertFalse(md(changed).contains("Editedstudytext"))
+      assertFalse(db.matches("editedstudytext").contains(accepted.id))
+   }finally{db.clear(p.id);db.remove(p.id)}
+ }
+
  @Test fun lectureRoundTrip(){
    val inst=InstrumentationRegistry.getInstrumentation()
    val c=inst.targetContext

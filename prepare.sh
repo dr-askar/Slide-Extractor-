@@ -22,3 +22,15 @@ if [[ ! -s src/main/assets/speech/base-decoder.int8.onnx || ! -s src/androidTest
 fi
 cp "${SLIDE_FONT:-/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf}" src/main/assets/DejaVuSans.ttf
 sha256sum -c models.sha256
+
+# Pinned CPU-only llama.cpp. No inference weights or network client in this source bundle.
+mkdir -p vendor
+if [[ ! -f vendor/llama/.b7070 ]]; then
+  fetch https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b7070 "$tmp/llama.tar.gz"
+  echo "a47ccee872b5a931bfd888951a25b40c87743ff207730d5c2c1d38407fc01e89  $tmp/llama.tar.gz" | sha256sum -c
+  tar xzf "$tmp/llama.tar.gz" -C "$tmp"
+  rm -rf vendor/llama
+  mv "$tmp/llama.cpp-b7070" vendor/llama
+  touch vendor/llama/.b7070
+fi
+cp vendor/llama/LICENSE src/main/assets/llama-LICENSE

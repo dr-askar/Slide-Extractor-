@@ -190,49 +190,14 @@ private fun Home(language:()->Unit){
  Column(Modifier.safeDrawingPadding().fillMaxSize()){
    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
       if(p!=null) TextButton(onClick={id=-1}){Text(t("Library","المكتبة"))}
-      Text(p?.title?:"SlideExtract Study",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      if(p==null)Logo()
+      Text(p?.title?:"SlideExtract",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      if(p==null)Models(!importing && active==null)
       TextButton(onClick=language){Text(t("عربي","English"))}
    }
    if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
-      LazyColumn(contentPadding=PaddingValues(horizontal=16.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-       item{
-       Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=ink,contentColor=Color.White),shape=RoundedCornerShape(24.dp)){
-        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-          Text(t("ON DEVICE   /   OFFLINE","محلي بالكامل   /   دون إنترنت"),color=mint,fontSize=12.sp,fontWeight=FontWeight.Bold)
-          Text(t("From lecture to study notes","من المحاضرة إلى المراجعة"),fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold)
-          Button(onClick={showScreen=true},enabled=!importing && active==null,modifier=Modifier.fillMaxWidth(),
-             colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
-             Text(t("Live · Zoom or any app","مباشر · زوم أو أي تطبيق"),fontWeight=FontWeight.Bold)
-          }
-          Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(enabled=!importing,onClick={choose("")},colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=ink)){
-               Text(t("＋ Video","＋ فيديو"))
-            }
-            OutlinedButton(onClick={showLink=true}){Text("YouTube ↗",color=Color.White)}
-          }
-          OutlinedButton(onClick={choose("",true)},enabled=!importing){
-             Text(t("＋ Recording · MP4, M4A","＋ تسجيل محفوظ · MP4، M4A"),color=mint)
-          }
-          TextButton({askPhotos=true},enabled=!importing && active==null){Text(t("＋ Screenshots · auto crop","＋ لقطات شاشة · قص تلقائي"),color=mint)}
-        }
-      }
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-        Text(t("Lectures","محاضراتك"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
-        SpeechSettings(!importing && active==null)
-      }
-      if(importing)LinearProgressIndicator(Modifier.fillMaxWidth())
-      if(projects.isEmpty())Text(t("For a Zoom recording choose MP4 for slides or M4A for audio. You can attach timed captions after processing.",
-       "لتسجيل زوم اختر MP4 مع الشرائح أو M4A للصوت فقط. يمكنك إرفاق ملف التفريغ الموقّت بعد المعالجة."),Modifier.padding(horizontal=18.dp))
-      }
-         items(projects,key={it.id}){item->
-           Surface(onClick={id=item.id},shape=RoundedCornerShape(16.dp)){
-             Column(Modifier.fillMaxWidth().padding(16.dp)){
-               Text(item.title,maxLines=2,fontWeight=FontWeight.SemiBold)
-               Text(stamp(item.duration)+"   ·   "+item.state,color=sea,fontSize=13.sp)
-             }
-           }
-         }
-      }
+      LectureLibrary(projects,db,importing,!importing && active==null,
+        {choose("")},{showScreen=true},{showLink=true},{choose("",true)},{askPhotos=true}){id=it}
    }
  }
 }
@@ -363,6 +328,22 @@ private fun Home(language:()->Unit){
           "لم يصل صوت وسائط مسموح. يمكنك ربط تسجيل أو ملف ترجمة موقّت."),style=MaterialTheme.typography.bodySmall)
      if(p.screen && slides.isEmpty() && p.state=="No visible slides")
        Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
+     if(!reading && slides.any{!it.hidden}){
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+           ExportMenu(Format.entries.filter{
+              when{
+                 it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
+                 p.audioOnly->it==Format.MD || it==Format.STUDY
+                 else->true
+              }
+           }){f->if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)}
+           val remain=remember(slides){slides.count{!it.hidden && it.canWrite() &&
+              (it.draft.isEmpty() || it.withRepeats(slides).currentDraft().isEmpty())}}
+           if(remain>0)RewriteButton(p,enabled=active==null)
+           else if(slides.any{it.draft.isNotBlank()})Text(
+             t("Open a slide to review","افتح شريحة للمراجعة"),Modifier.align(Alignment.CenterVertically),color=sea)
+        }
+     }
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         if(reading && p.live)Button({
            c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
@@ -378,17 +359,6 @@ private fun Home(language:()->Unit){
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if(!reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
-        if(!reading && slides.any{!it.hidden})Format.entries.filter{
-          when{
-             it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
-             p.audioOnly->it==Format.MD || it==Format.STUDY
-             else->true
-          }
-        }.forEach{f->
-          OutlinedButton({
-            if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)
-          }){Text(f.label)}
-        }
         if(!p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
         TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }
@@ -411,6 +381,11 @@ private fun Home(language:()->Unit){
                  Column{
                    Thumb(s)
                    Text("${i+1}   ·   "+stamp(s.time),Modifier.padding(8.dp),fontSize=13.sp)
+                   if(s.draft.isNotEmpty())Text(when{
+                      s.currentDraft().isEmpty() && slides.none{it.repeatOf==s.id}->t("Source changed","تغيّر المصدر")
+                      s.approved->t("Reviewed ✓","معتمدة ✓")
+                      else->t("Review draft","مراجعة المسودة")
+                   },Modifier.padding(horizontal=8.dp,vertical=2.dp),fontSize=12.sp,color=sea)
                    if(s.flag.isNotBlank() || s.quality<55)Text(s.flag.ifBlank{"OCR ?"},Modifier.padding(horizontal=8.dp),fontSize=11.sp,color=sea)
                  }
               }

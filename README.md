@@ -1,14 +1,30 @@
-# SlideExtract Study 0.4
+# SlideExtract Study 0.5
 
 Early Android prototype for turning local lecture videos into study material. Kotlin, Compose Material 3, Room FTS4, MediaCodec, Tesseract and PDFBox. English and Arabic interface. Android 10+, 64-bit ARM or x86.
 
-## الإصدار 0.4
+## الصياغة على الجهاز
 
-افتح المحاضرة في زوم أو أي تطبيق ثم اختر **مباشر · زوم أو أي تطبيق**. اختر نافذة المحاضرة من شاشة المشاركة في أندرويد إن أمكن. عند مشاركة الشاشة كاملة قد تظهر الرسائل الخاصة. ابدأ بإذن، وأوقف المشاركة من إشعار التطبيق أو مؤشر النظام. يبدأ الالتقاط بعد ٣٫٥ ثوانٍ ويتطلب محتوى غير محمي. يحفظ التطبيق الشرائح المستقرة وتوقيتها، ولا يحفظ فيديو كاملاً.
+من **النماذج** افتح **نموذج الصياغة المحلي**. اختر تنزيل الملف بالمتصفح أو انقله من الكمبيوتر. بعد ذلك اضغط **اختيار ملف GGUF** واختر الملف دون فك ضغط. لا يلزم حساب. يظل بإمكانك استخراج الشرائح وتفريغ الصوت واستخدام الخلاصة دون هذا التنزيل. إصدار 0.5 التجريبي يُثبّت بجانب 0.4 ولا يستورد مشاريعه أو نماذجه تلقائياً.
+
+فعّل قراءة النص وتفريغ الصوت، ثم افتح شريحة واضغط **صياغة ذكية** أو اختر **صياغة المحاضرة**. حدّد لغة النتيجة. تظهر الصياغة كمسودة. اختر **مراجعة وتعديل** وقارنها بالمصدرين قبل الاعتماد. الصياغة المعتمدة تظهر في البحث وتصدير PDF + Notes وMarkdown. حفظ المسودة يزيل الاعتماد. إذا عدّلت النص الأصلي أعد الصياغة.
+
+## Local writing in 0.5
+
+The prototype uses application ID `pro.slide.extract.notebook` and runs alongside 0.4. Keep 0.4 for its existing projects. Export what you need before uninstalling any build. Model files live in each app's private storage.
+
+Open **Models → Local writing model**. Use **Download in browser** for the [exact Qwen3 1.7B Q4_K_M file](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf?download=true) or transfer it from another device. Choose **Select local GGUF**. The private import needs 1.25 GB free in addition to the download. It accepts 1,107,409,472 bytes with SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`. The app has no Internet permission. The external browser receives a fixed download URL only when requested. No lecture content, user key or account is required. Remove the local model in the same dialog to reclaim space.
+
+Finish OCR and speech first. **Draft a note** handles one slide, **Draft lecture notes** skips existing current drafts and hidden slides. The input combines OCR and timestamp-aligned speech, including additional occurrences of a repeated slide. With only one source, generation uses that source. Pick Arabic, German, English or automatic. CPU generation uses llama.cpp b7070 with memory mapping and a 2048-token window. Long sources are split into sections. Start with one slide on a phone. An initial available RAM check, battery and heat checks may pause work. Restart the batch to pick up completed slides. The real cost in time and memory depends on hardware.
+
+Generated drafts can misstate numbers, terminology, laterality and negation. Lines with recognized paired eye labels and values are kept verbatim. Heuristic checks flag some omissions and mismatches. Edit unrecognized new numerals before approval. These checks cannot verify factual accuracy. Compare both sources and approve each slide individually. Only current, approved text enters search, Markdown and the PDF + Notes panel. A changed input invalidates approval. Markdown includes full text, while long notes can run past the fixed PDF panel. TXT is the original transcript.
+
+The OCR reader compares spatially overlapping lines from distinct Tesseract passes, retaining the original box and protecting recognized signs, values and common units. A high-pass filter and adaptive trimming reduce low-frequency drift and long stretches of silence before Whisper. These are heuristics. Measure accuracy on representative recordings before relying on them.
+
+## محاضرات الشاشة
+
+افتح المحاضرة في زوم أو أي تطبيق ثم اختر **زوم أو أي تطبيق**. اختر نافذة المحاضرة من شاشة المشاركة في أندرويد إن أمكن. عند مشاركة الشاشة كاملة قد تظهر الرسائل الخاصة. ابدأ بإذن، وأوقف المشاركة من إشعار التطبيق أو مؤشر النظام. يبدأ الالتقاط بعد ٣٫٥ ثوانٍ ويتطلب محتوى غير محمي. يحفظ التطبيق الشرائح المستقرة وتوقيتها، ولا يحفظ فيديو كاملاً.
 
 الشرائح وحدها هي الخيار الافتراضي. عند اختيار صوت الوسائط حدّد تطبيق الصوت نفسه. صوت المكالمات محجوب عادةً في زوم. لا يستخدم التطبيق الميكروفون. إذا ظهرت الترجمة فعّل خيار الشرائح والترجمة واجعل الترجمة في الربع السفلي من الشاشة. اختر بعد الإيقاف «قراءة الترجمة» ثم اسحب المؤشر لاختيار عيّنة وحدّد سطورها. هذا تعرّف ضوئي على السطور الظاهرة وقد يخطئ أو يفوّت بعض الكلام. إذا توفر لديك تسجيل صوتي أو ملف موقّت بعد اللقاء يمكنك ربطه بالشرائح وضبط وقت البداية.
-
-هذا الإصدار التجريبي مستقل عن 0.3 ولا ينقل المشاريع تلقائياً.
 
 ## Screen lectures
 
@@ -24,13 +40,13 @@ To align a separate local M4A, MP4, VTT or SRT with a screen session, enter the 
 
 Choose one to three OCR languages (Arabic, English, German, French, Spanish, Turkish). Arabic, English and German use tessdata_best. OCR can retry with a histogram-adjusted, enlarged and sharpened copy. Weak lines are read in isolation. An independent scan for horizontal ink bands also retries lines that page segmentation missed, including Arabic text on dark slides. Use Read again to compare a full re-read before accepting a replacement. The automatic screenshot crop is a rectangular panel heuristic and can miss or clip content. Originals remain available in the crop editor.
 
-For a local lecture, turn on transcription before extraction. Audio runs in a separate phase after OCR to limit peak memory. Whisper Base multilingual INT8 uses CPU inference via sherpa-onnx. Audio is downmixed, low-pass filtered when downsampling and resampled to 16 kHz. Within each slide the app looks for a quiet interval after 14 seconds, with a 25-second cap and 1.1-second overlap for continuous speech. Slide boundaries and sentence breaks are approximate. Summaries use extractive TextRank with OCR term overlap. Verify numbers and clinical detail in the recording. No generative model or remote service is used. PDF + Notes uses a raster summary panel with a searchable slide. Markdown includes full transcript and key sentences. The new app uses a distinct package ID so it can coexist with the old test build.
+For a local lecture, turn on transcription before extraction. Audio runs in a separate phase after OCR to limit peak memory. Whisper Base multilingual INT8 uses CPU inference via sherpa-onnx. Audio is downmixed, low-pass filtered when downsampling and resampled to 16 kHz. Within each slide the app looks for a quiet interval after 14 seconds, with a 25-second cap and 1.1-second overlap for continuous speech. Slide boundaries and sentence breaks are approximate. Summaries use extractive TextRank with OCR term overlap. Verify numbers and clinical detail in the recording. The default summary does not require the optional writing model. PDF + Notes uses a raster summary panel with a searchable slide. Markdown includes full transcript and key sentences. The new app uses a distinct package ID so it can coexist with the old test build.
 
 ## Zoom and speech accuracy
 
 Import an authorized local MP4 or M4A via Zoom / Audio. Audio-only files have 90-second chapters. To use existing captions, turn speech off during extraction and attach a UTF-8 VTT or SRT with the same time origin afterwards. Cue start times determine placement. An import replaces transcripts and summaries. A new transcript can also be requested for a previously processed local recording. TXT preserves chronological timestamps. Live mode captures permitted visible slides and optional visible captions. It does not capture call audio.
 
-Whisper Base is included. To try the larger multilingual Small model run `bash small-pack.sh` on a build machine, transfer `build/Whisper-Small-Offline.zip` to the phone and select Install Small on the library screen. No need to unzip it. The app verifies the three model files against pinned SHA-256 digests. Leave at least 430 MB of free space. Switch back to Base for lower memory use. Existing projects are unchanged until you request a new transcript.
+Whisper Base is included. To try the larger multilingual Small model run `bash small-pack.sh` on a build machine, transfer `build/Whisper-Small-Offline.zip` to the phone and select Install Small under Models. No need to unzip it. The app verifies the three model files against pinned SHA-256 digests. Leave at least 430 MB of free space. Switch back to Base for lower memory use. Existing projects are unchanged until you request a new transcript.
 
 ## البدء
 
@@ -50,14 +66,14 @@ Paste a watch, youtu.be, shorts, embed or live link, or share plain text from Yo
 
 ## Build
 
-Install JDK 17, Android SDK platform 35, build-tools 35.0.0, Gradle 8.11.1 and DejaVu Sans. Set ANDROID_HOME. On Linux run these commands from the repository root.
+Install JDK 17, Android SDK platform 35, build-tools 35.0.0, Gradle 8.11.1, NDK 28.2.13676358, CMake 3.22.1 and DejaVu Sans. Set ANDROID_HOME. On Linux run these commands from the repository root.
 
 ```sh
 bash prepare.sh
 gradle testDebugUnitTest assembleDebug
 ```
 
-The preparation script fetches six tessdata 4.1.0 models, the sherpa-onnx AAR and the Whisper model bundle during **build**, checks SHA-256 and copies DejaVu Sans. Set SLIDE_FONT to override the local TTF path. Dependencies and models require internet on the build machine once. The APK contains all required models. Whisper Small is optional. No INTERNET permission. No analytics, cloud OCR or microphone recording. The Room database, images and OCR files use the app's no-backup directory. Exports and external players are controlled by the user. The debug build is for testing. Use your own private signing key for distribution and updates.
+The preparation script fetches six tessdata 4.1.0 models, the sherpa-onnx AAR and the Whisper model bundle during **build**, checks SHA-256 and copies DejaVu Sans. Set SLIDE_FONT to override the local TTF path. Dependencies and models require internet on the build machine once. The APK contains all required models. Whisper Small and the Qwen3 GGUF are optional. No INTERNET permission. No analytics, cloud OCR or microphone recording. The Room database, images and OCR files use the app's no-backup directory. Exports and external players are controlled by the user. The debug build is for testing. Use your own private signing key for distribution and updates.
 
 Output is build/outputs/apk/debug/SlideExtract-debug.apk. For a device test install ffmpeg with drawtext and libx264, then run
 
@@ -74,7 +90,7 @@ This build samples decoded YUV frames on CPU with MediaMetadataRetriever fallbac
 
 ## Third-party components
 
-Tesseract4Android, Tesseract language data and PDFBox use Apache 2.0. The DejaVu font license and Apache license are included under src/main/assets. See the upstream projects for dependency notices.
+Tesseract4Android, Tesseract language data and PDFBox use Apache 2.0. The DejaVu font license and Apache license are included under src/main/assets. The preparation script verifies the llama.cpp archive and includes its MIT license. Qwen3 1.7B is an optional separate download. See the upstream projects for dependency notices.
 
 Run `bash fixture.sh` before `gradle connectedDebugAndroidTest`. CI additionally builds a test-only Small pack to verify installation, model loading and transcription of simulated player audio. Set `TEST_SMALL=true` to include that large fixture locally. A CI-only emulator test opens the app, exercises the system consent UI, displays synthetic static slides, stops sharing and checks the resulting files. Real third-party apps and protected meetings are not part of this test.
 

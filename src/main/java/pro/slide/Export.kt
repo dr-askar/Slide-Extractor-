@@ -47,6 +47,9 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
              md.append("## ${i+1} · $at\n\n![Slide ${i+1}]($name)\n\n")
                .append(s.text.replace("&","&amp;").replace("<","&lt;")).append("\n\n")
                .append(s.note.replace("<","&lt;")).append("\n\n")
+             val note=s.approvedNote()
+             if(note.isNotBlank())md.append("### Reviewed study note\n\n")
+                .append(note.replace("&","&amp;").replace("<","&lt;")).append("\n\n")
              if(s.transcript.isNotBlank())md.append("### Key sentences\n\n")
                 .append(s.summary.replace("<","&lt;")).append("\n\n### Transcript\n\n")
                 .append(s.transcript.replace("<","&lt;")).append("\n\n")
@@ -94,7 +97,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
              val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
              stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
              if(f==Format.STUDY){
-                val text=stamp(s.time)+"\n\n"+s.summary.ifBlank{s.text.take(550)}+"\n\n"+s.note
+                val text=stamp(s.time)+"\n\n"+s.approvedNote().ifBlank{s.summary.ifBlank{s.text.take(550)}}+"\n\n"+s.note
                 val panel=Bitmap.createBitmap(840,1600,Bitmap.Config.ARGB_8888)
                 val canvas=Canvas(panel)
                 canvas.drawColor(Color.rgb(237,246,244))
