@@ -40,6 +40,17 @@ class NotesTest {
       assertEquals(1,Regex("/no_think").findAll(prompt).count())
       assertFalse(prompt.contains("/think</"))
    }
+   @Test fun unseenScriptWithScientificSymbols(){
+      assertTrue(strayScript("قارن البيانات","قارن 두 جدول","ar"))
+      assertFalse(strayScript("الجدول OCT","OCT وقياس 12 µm وβ","ar"))
+      assertFalse(strayScript("La mesure 두","the term 두","en"))
+   }
+   @Test fun repeatedLongExplanation(){
+      val one="يشرح المحاضر كل مثال ببطء ويقارن الرسم البياني مع الجدول."
+      val two="بلغ عدد المشاركين في الدراسة 256 شخصاً."
+      assertEquals(one+"\n\n"+two,compactNotes(listOf(one,"$one $one $two")))
+      assertTrue(compactNotes(listOf(two,two.replace("256","257"))).contains("257"))
+   }
    @Test fun locationAndAgreement(){
       val line=Reading("Retlna OCT",25,20,125,44,74)
       val correction=line.copy(words="Retina OCT",left=26,confidence=84)

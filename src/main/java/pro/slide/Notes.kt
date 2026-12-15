@@ -85,7 +85,8 @@ fun review(s:Slide,draft:String,lang:String):Review{
     val proposed=valuesIn(draft).toSet()
     val arabic=draft.count{it in '\u0600'..'\u06ff' && it.isLetter()}
     val mismatch=when(lang){"ar"->arabic<4;"de","en"->arabic>draft.count{it.isLetter()}/2;else->false}
-    return Review(proposed-(a+b),(a+b)-proposed,a.isNotEmpty() && b.isNotEmpty() && a!=b,mismatch,
+    return Review(proposed-(a+b),(a+b)-proposed,a.isNotEmpty() && b.isNotEmpty() && a!=b,
+       mismatch || strayScript(s.text+" "+s.transcript,draft,lang),
        cues(s.readableText()+" "+s.transcript)!=cues(draft))
 }
 fun Slide.revised(d:String,accept:Boolean):Slide{

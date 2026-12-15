@@ -188,12 +188,20 @@ private fun Home(language:()->Unit){
  },dismissButton={TextButton({showLink=false}){Text(t("Cancel","إلغاء"))}})
  BackHandler(p!=null){id=-1}
  Column(Modifier.safeDrawingPadding().fillMaxSize()){
-   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-      if(p!=null) TextButton(onClick={id=-1}){Text(t("Library","المكتبة"))}
-      if(p==null)Logo()
-      Text(p?.title?:"SlideExtract",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-      if(p==null)Models(!importing && active==null)
-      TextButton(onClick=language){Text(t("عربي","English"))}
+   BoxWithConstraints(Modifier.fillMaxWidth()){
+     val compact=maxWidth<390.dp || LocalDensity.current.fontScale>1.2f
+     Row(Modifier.fillMaxWidth().padding(horizontal=if(compact)12.dp else 16.dp,vertical=8.dp),
+        verticalAlignment=Alignment.CenterVertically){
+        if(p!=null)TextButton(onClick={id=-1},contentPadding=PaddingValues(horizontal=6.dp)){
+           Text(t("Library","المكتبة"))
+        }else Logo()
+        Text(p?.title?:"SlideExtract",Modifier.weight(1f),fontSize=if(compact)17.sp else 20.sp,
+           fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,color=ink)
+        if(p==null)Models(!importing && active==null,compact)
+        TextButton(onClick=language,contentPadding=PaddingValues(horizontal=6.dp),modifier=Modifier.widthIn(min=48.dp)){
+           Text(t("عربي",if(compact)"EN" else "English"))
+        }
+     }
    }
    if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
       LectureLibrary(projects,db,importing,!importing && active==null,

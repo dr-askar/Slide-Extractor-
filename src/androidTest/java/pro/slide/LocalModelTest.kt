@@ -83,6 +83,13 @@ class LocalModelTest {
        assertTrue(s.approvedNote().isEmpty())
        ActivityScenario.launch(MainActivity::class.java).use{
           tap("عربي")
+          capture("Compact.png")
+          fun display(command:String){
+             android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use{it.readBytes()}
+             SystemClock.sleep(1200)
+          }
+          display("wm size 1080x2280")
+          display("wm density 420")
           capture("Library.png")
           tap("OCT")
           tap("00:00:00")

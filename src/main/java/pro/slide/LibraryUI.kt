@@ -54,11 +54,13 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
    }
 }
 
-@Composable fun Models(enabled:Boolean){
+@Composable fun Models(enabled:Boolean,compact:Boolean){
    var open by rememberSaveable{mutableStateOf(false)}
-   TextButton({open=true},enabled=enabled,contentPadding=PaddingValues(horizontal=10.dp)){
-      Glyph(Symbol.TOOLS,teal,Modifier.size(19.dp))
-      Spacer(Modifier.width(6.dp))
+   TextButton({open=true},enabled=enabled,contentPadding=PaddingValues(horizontal=if(compact)4.dp else 10.dp)){
+      if(!compact){
+         Glyph(Symbol.TOOLS,teal,Modifier.size(19.dp))
+         Spacer(Modifier.width(6.dp))
+      }
       Text(t("Models","النماذج"))
    }
    if(open)AlertDialog(onDismissRequest={open=false},title={Text(t("Offline models","النماذج المحلية"))},

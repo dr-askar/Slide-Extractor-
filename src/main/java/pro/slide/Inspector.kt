@@ -37,6 +37,7 @@ import kotlin.math.*
  AndroidView(factory={PlayerView(it).apply{this.player=player}},modifier=Modifier.fillMaxWidth().aspectRatio(16f/9))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun Inspector(p:Project,s:Slide,all:List<Slide>,db:Store,close:()->Unit){
  val scope=rememberCoroutineScope()
  val c=LocalContext.current
@@ -125,7 +126,7 @@ import kotlin.math.*
       edit{db.write(s.copy(draft=updated.draft,approved=updated.approved,note=note))}
    }
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-   Row(Modifier.horizontalScroll(rememberScrollState())){
+   FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
      if(s.spoken)TextButton({speechEdit=s.transcript},enabled=!busy){Text(t("Correct transcript","تصحيح التفريغ"))}
      if(!p.audioOnly)TextButton({crop=true}){Text(t("Crop","قصّ"))}
      if(!p.audioOnly)TextButton({ocr=true},enabled=!busy){Text(t("Read again","إعادة القراءة"))}
