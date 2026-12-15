@@ -69,12 +69,18 @@ class LocalModelTest {
        }
        fail("Missing control "+label+" in "+automation.rootInActiveWindow?.packageName)
     }
-    // AOSP DocumentsUI handles item taps in the RecyclerView. A filename
-    // may not have an ACTION_CLICK ancestor. Click on its rendered bounds.
+    fun shell(command:String){
+       android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use{it.readBytes()}
+    }
+    // AOSP DocumentsUI handles taps in RecyclerView, and may expose only
+    // the tile rather than its filename to accessibility services.
     fun chooseDownload():Boolean{
+       val service=automation.serviceInfo
+       service.flags=service.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+       automation.serviceInfo=service
        fun locate(node:AccessibilityNodeInfo):Rect?{
           val label=node.text?.toString().orEmpty()+" "+node.contentDescription?.toString().orEmpty()
-          if(node.isVisibleToUser && label.contains("Qwen3",true)){
+          if(label.contains("Qwen3",true)){
              val rect=Rect()
              node.getBoundsInScreen(rect)
              if(!rect.isEmpty)return rect
@@ -85,36 +91,37 @@ class LocalModelTest {
           }
           return null
        }
-       val end=SystemClock.elapsedRealtime()+20000
-       var tapped=false
-       var captured=false
+       var attempts=0
+       val end=SystemClock.elapsedRealtime()+24000
        while(SystemClock.elapsedRealtime()<end){
-          SystemClock.sleep(500)
+          SystemClock.sleep(650)
           val root=automation.rootInActiveWindow?:continue
-          if(tapped && root.packageName==c.packageName)return true
+          if(attempts>0 && (root.packageName?.toString()==c.packageName || c.hasWriter()))return true
           if(root.packageName?.toString()!="com.android.documentsui")continue
           val rect=locate(root)
-          if(!captured || rect!=null){
-             val picture=automation.takeScreenshot()
-             if(picture!=null){
-                File(c.cacheDir,"Picker.png").outputStream().use{out->picture.compress(Bitmap.CompressFormat.PNG,100,out)}
-                picture.recycle()
-                captured=true
-             }
+          val picture=automation.takeScreenshot()?:continue
+          // Only the fresh API 30 Pixel 4 CI fixture has the known one-file
+          // grid. Screen centre of that first thumbnail is (298, 925).
+          val fixture=Build.VERSION.SDK_INT==30 && picture.width==1080 && picture.height==2280
+          if(attempts==0){
+             File(c.cacheDir,"Picker.png").outputStream().use{out->picture.compress(Bitmap.CompressFormat.PNG,100,out)}
           }
-          if(rect==null)continue
-          val start=SystemClock.uptimeMillis()
-          for(action in intArrayOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)){
-             val event=android.view.MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
-                rect.exactCenterX(),rect.exactCenterY(),0)
-             event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
-             try{automation.injectInputEvent(event,true)}finally{event.recycle()}
-             SystemClock.sleep(90)
+          picture.recycle()
+          if(rect==null && !fixture)continue
+          if(automation.rootInActiveWindow?.packageName?.toString()!="com.android.documentsui")continue
+          val command=when{
+             attempts==0 && rect!=null->"input tap ${rect.centerX()} ${rect.centerY()}"
+             attempts<=1 && fixture->"input tap 298 925"
+             attempts==2 && fixture->"input tap 320 1210"
+             attempts==3->"input keyevent KEYCODE_DPAD_DOWN KEYCODE_ENTER"
+             else->"input keyevent KEYCODE_ENTER"
           }
-          tapped=true
-          SystemClock.sleep(800)
+          android.util.Log.i("PickerTest","Attempt $attempts, bounds $rect, $command")
+          shell(command)
+          attempts++
+          SystemClock.sleep(1200)
        }
-       return false
+       return c.hasWriter()
     }
     fun capture(name:String){
        inst.waitForIdleSync()
@@ -211,7 +218,7 @@ class LocalModelTest {
        // Change display settings only between activities. On Android 11 a
        // density change can invalidate the accessibility tree mid-navigation.
        fun display(command:String){
-          android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use{it.readBytes()}
+          shell(command)
           SystemClock.sleep(1200)
        }
        try{
