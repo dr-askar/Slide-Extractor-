@@ -124,7 +124,7 @@ import kotlinx.coroutines.*
 @Composable fun DraftNote(p:Project,s:Slide,enabled:Boolean,onSave:(Slide)->Unit){
     if(s.hidden || !s.canWrite())return
     val current=remember(s){s.currentDraft()}
-    var editing by remember(s.draft,s.sourceKey){mutableStateOf<String?>(null)}
+    var editing by remember(s.draft,s.sourceKey,current){mutableStateOf<String?>(null)}
     val style=MaterialTheme.typography.bodyMedium.copy(textDirection=TextDirection.Content)
     Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.large){
        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

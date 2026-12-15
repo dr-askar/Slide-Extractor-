@@ -45,7 +45,7 @@ val languages=listOf("ara" to "العربية","eng" to "English","deu" to "Deut
 
 @Composable fun StudyPane(s:Slide){
  if(s.transcript.isBlank()){Thumb(s,true);return}
- var view by rememberSaveable{mutableIntStateOf(1)}
+ var view by rememberSaveable(s.draft.isNotBlank()){mutableIntStateOf(if(s.currentDraft().isNotBlank())0 else 1)}
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
    listOf(t("Slide","الشريحة"),t("Key sentences","الخلاصة"),t("Transcript","التفريغ")).forEachIndexed{i,v->
      FilterChip(view==i,{view=i},{Text(v)})

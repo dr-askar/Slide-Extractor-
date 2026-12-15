@@ -71,7 +71,11 @@ private val cueWords=listOf(
     Regex("""\b(left|os|link(?:e|en|es|s)?|و?اليسرى|و?اليسار|و?الأيسر|يسرى)\b"""),
     Regex("""\b(right|od|recht(?:e|en|es|s)?|و?اليمنى|و?اليمين|و?الأيمن|يمنى)\b""")
 )
-fun cues(s:String)=cueWords.map{it.containsMatchIn(s.lowercase().replace(Regex("[ً-ٟـ]"),""))}
+private val accents=Regex("[ً-ٟـ]")
+fun cues(s:String):List<Boolean>{
+    val words=s.lowercase().replace(accents,"")
+    return cueWords.map{it.containsMatchIn(words)}
+}
 fun Slide.readableText()=text.takeUnless{it==stamp(time)}.orEmpty()
 data class Review(val added:Set<String>,val omitted:Set<String>,val diverge:Boolean,
    val languageMismatch:Boolean,val meaningCheck:Boolean)

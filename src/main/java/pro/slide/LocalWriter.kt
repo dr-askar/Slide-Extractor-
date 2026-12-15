@@ -123,8 +123,8 @@ $output /no_think<|im_end|>
    return """<|im_start|>system
 $rules<|im_end|>
 <|im_start|>user
-[Slide] Class size: 24 pupils
-[Speech] The teacher compares this with the previous year.
+[Slide] English (EFL): test result 85%
+[Speech] We compared the result with last year. It hasn't changed.
 $output<|im_end|>
 <|im_start|>assistant
 $example<|im_end|>

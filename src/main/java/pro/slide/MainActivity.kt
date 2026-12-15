@@ -293,6 +293,7 @@ private fun Home(language:()->Unit){
  if(crop)CropDialog({preview(c,p,p.duration/5)},p.crop,{crop=false}){v->update(p.copy(crop=v));crop=false}
  BackHandler(busy.isNotEmpty() || selected!=null){if(busy.isEmpty())detail=-1}
  Column(Modifier.padding(horizontal=14.dp)){
+   if(selected==null || running || busy.isNotEmpty()){
    Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+p.state,color=sea,maxLines=2)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
@@ -369,10 +370,11 @@ private fun Home(language:()->Unit){
       TextButton({hidden=!hidden;detail=-1}){Text(if(hidden)t("Visible","الظاهرة")else t("Hidden","المخفية")+" (${slides.count{it.hidden}})")}
    }
    Spacer(Modifier.height(8.dp))
+   }
    BoxWithConstraints(Modifier.fillMaxSize()){
      val wide=maxWidth>=760.dp
      Row(Modifier.fillMaxSize()){
-       if((wide && selected?.spoken!=true) || selected==null || running){
+       if(wide || selected==null || running){
          LazyVerticalGrid(GridCells.Adaptive(144.dp),Modifier.weight(1f),
           horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
            itemsIndexed(shown,key={_,s->s.id}){i,s->

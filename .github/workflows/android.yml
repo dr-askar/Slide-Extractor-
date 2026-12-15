@@ -28,7 +28,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_WRITER: ${{ contains(github.event.head_commit.message, '[test-writer]') }}
         with:
           api-level: 30
           arch: x86_64
-          script: gradle connectedDebugAndroidTest
+          ram-size: 4096M
+          disk-size: 7G
+          script: |
+            gradle connectedDebugAndroidTest
+            bash test-writer.sh
+      - uses: actions/upload-artifact@v4
+        if: contains(github.event.head_commit.message, '[test-writer]')
+        with:
+          name: SlideExtract-UI
+          path: build/qa/*.png
+          retention-days: 7
