@@ -49,7 +49,7 @@ class LocalModelTest {
     val raw=db.write(Slide(project=p.id,time=0,path=file.path,text="IOP OD 18 mmHg · OS 14 mmHg. OCT: RNFL",
       transcript="The lecturer compared the OCT with last year's scan and reported no change in the left eye.",spoken=true))
     val automation=inst.uiAutomation
-    fun tap(label:String,external:Boolean=false){
+    fun tap(label:String){
        val end=SystemClock.elapsedRealtime()+12000
        fun search(node:AccessibilityNodeInfo):Boolean{
           if(node.text?.toString()?.contains(label)==true){
@@ -64,11 +64,57 @@ class LocalModelTest {
        }
        while(SystemClock.elapsedRealtime()<end){
           val root=automation.rootInActiveWindow
-          if(root!=null && (!external || root.packageName!=c.packageName) && search(root))return
+          if(root!=null && root.packageName==c.packageName && search(root))return
           SystemClock.sleep(200)
        }
-       val root=automation.rootInActiveWindow
-       fail("Missing control "+label+" in "+root?.packageName)
+       fail("Missing control "+label+" in "+automation.rootInActiveWindow?.packageName)
+    }
+    // AOSP DocumentsUI handles item taps in the RecyclerView. A filename
+    // may not have an ACTION_CLICK ancestor. Click on its rendered bounds.
+    fun chooseDownload():Boolean{
+       fun locate(node:AccessibilityNodeInfo):Rect?{
+          val label=node.text?.toString().orEmpty()+" "+node.contentDescription?.toString().orEmpty()
+          if(node.isVisibleToUser && label.contains("Qwen3",true)){
+             val rect=Rect()
+             node.getBoundsInScreen(rect)
+             if(!rect.isEmpty)return rect
+          }
+          for(i in 0 until node.childCount){
+             val result=node.getChild(i)?.let(::locate)
+             if(result!=null)return result
+          }
+          return null
+       }
+       val end=SystemClock.elapsedRealtime()+20000
+       var tapped=false
+       var captured=false
+       while(SystemClock.elapsedRealtime()<end){
+          SystemClock.sleep(500)
+          val root=automation.rootInActiveWindow?:continue
+          if(tapped && root.packageName==c.packageName)return true
+          if(root.packageName?.toString()!="com.android.documentsui")continue
+          val rect=locate(root)
+          if(!captured || rect!=null){
+             val picture=automation.takeScreenshot()
+             if(picture!=null){
+                File(c.cacheDir,"Picker.png").outputStream().use{out->picture.compress(Bitmap.CompressFormat.PNG,100,out)}
+                picture.recycle()
+                captured=true
+             }
+          }
+          if(rect==null)continue
+          val start=SystemClock.uptimeMillis()
+          for(action in intArrayOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)){
+             val event=android.view.MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
+                rect.exactCenterX(),rect.exactCenterY(),0)
+             event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+             try{automation.injectInputEvent(event,true)}finally{event.recycle()}
+             SystemClock.sleep(90)
+          }
+          tapped=true
+          SystemClock.sleep(800)
+       }
+       return false
     }
     fun capture(name:String){
        inst.waitForIdleSync()
@@ -82,6 +128,7 @@ class LocalModelTest {
        ContentValues().apply{
           put(MediaStore.MediaColumns.DISPLAY_NAME,original.fileName)
           put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream")
+          put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/")
           put(MediaStore.MediaColumns.IS_PENDING,1)
        }))
     try{
@@ -108,16 +155,24 @@ class LocalModelTest {
        c.contentResolver.update(download,ContentValues().apply{
           put(MediaStore.MediaColumns.IS_PENDING,0)
        },null,null)
-       ActivityScenario.launch(MainActivity::class.java).use{
+       val pickerWorked=ActivityScenario.launch(MainActivity::class.java).use{
           tap("Models")
           tap("Local writing model")
           tap("Select local GGUF")
-          tap("Qwen3-1.7B",external=true)
-          val deadline=SystemClock.elapsedRealtime()+120000
-          while(!c.hasWriter() && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(300)
-          assertEquals(original,c.activeWriter())
-          capture("Verified.png")
+          val selected=chooseDownload()
+          if(selected){
+             val deadline=SystemClock.elapsedRealtime()+90000
+             while(!c.hasWriter() && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(300)
+             capture("Verified.png")
+          }else{
+             automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+             SystemClock.sleep(500)
+          }
+          selected && c.activeWriter()==original
        }
+       // If UI automation fails, still exercise both engines before reporting
+       // the UI failure below, to keep native and provider failures distinct.
+       if(!pickerWorked)assertEquals(original,importWriter(c,download,original,{true}){})
        assertTrue(c.hasWriter())
        writeNotes(c,p,db,0,"ar",{true}){}
        val s=checkNotNull(db.slide(raw.id))
@@ -167,6 +222,7 @@ class LocalModelTest {
           display("wm density reset")
           display("wm size reset")
        }
+       assertTrue("Downloads UI did not complete, direct content URI import succeeded",pickerWorked)
     }finally{
        db.clear(p.id);db.remove(p.id)
        c.contentResolver.delete(download,null,null)

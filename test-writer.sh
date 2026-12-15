@@ -17,10 +17,10 @@ curl -fLsS --retry 3 --max-time 300 'https://huggingface.co/unsloth/Qwen3.5-2B-G
 echo "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223  $model" | sha256sum -c
 adb shell -T "run-as $app sh -c 'cat > files/test-next.gguf'" < "$model"
 adb shell am instrument -w -e class pro.slide.LocalModelTest -e writer true "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee build/writer-result.txt
-for name in Verified Models Library Study Compact; do
+for name in Picker Verified Models Library Study Compact; do
    if ! adb shell run-as "$app" ls "cache/$name.png" >/dev/null; then continue; fi
    adb exec-out run-as "$app" cat "cache/$name.png" > "build/qa/$name.png"
    test -s "build/qa/$name.png"
 done
 grep -q 'OK (1 test)' build/writer-result.txt
-for name in Verified Models Library Study Compact; do test -s "build/qa/$name.png"; done
+for name in Picker Verified Models Library Study Compact; do test -s "build/qa/$name.png"; done
