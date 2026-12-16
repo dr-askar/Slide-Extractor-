@@ -115,7 +115,8 @@ fun chapterStarts(list:List<Slide>,builds:List<Long>):List<Long>{
 }
 
 fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit){
- val list=db.timeline(p.id)
+ val intervals=speechIntervals(db.timeline(p.id))
+ val list=intervals.map{it.first()}
  if(list.isEmpty())return
  var i=list.indexOfFirst{!it.spoken}
  if(i<0)return
@@ -152,7 +153,8 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
        chunks.finish()
        if(!allowed())return
        val s=list[i]
-       db.write(s.copy(transcript=text,summary=highlights(text,s.text),spoken=true))
+       db.writeBatch(listOf(s.copy(transcript=text,summary=highlights(text,s.text),spoken=true))+
+          intervals[i].drop(1).map{it.copy(spoken=true)})
        i++;text=""
        if(i<list.size)progress("$model · "+(i+1)+" / "+list.size)
     }

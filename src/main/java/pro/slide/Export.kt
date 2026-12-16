@@ -86,42 +86,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
        val page=PDPage(size); doc.addPage(page)
        PDPageContentStream(doc,page).use{stream->
-         val cw=if(f==Format.STUDY)520f else (size.width-24)/f.cols; val ch=(size.height-24)/f.rows
-         group.forEachIndexed{i,s->
-           val b=printCopy(rendered(s),f)
-           try{
-             val left=12+cw*(i%f.cols); val bottom=size.height-12-ch*(i/f.cols+1)
-             val notes=if(single)0f else 42f
-             val ratio=min((cw-10)/b.width,(ch-10-notes)/b.height)
-             val w=b.width*ratio; val h=b.height*ratio
-             val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
-             stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
-             if(f==Format.STUDY){
-                val text=stamp(s.time)+"\n\n"+s.approvedNote().ifBlank{s.summary.ifBlank{s.text.take(550)}}+"\n\n"+s.note
-                val panel=Bitmap.createBitmap(840,1600,Bitmap.Config.ARGB_8888)
-                val canvas=Canvas(panel)
-                canvas.drawColor(Color.rgb(237,246,244))
-                val paint=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
-                   textSize=39f;color=Color.rgb(12,56,60)
-                }
-                fun layout()=android.text.StaticLayout.Builder.obtain(text,0,text.length,paint,740)
-                  .setLineSpacing(6f,1f).setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).build()
-                var lines=layout()
-                while(lines.height>1460 && paint.textSize>24f){ paint.textSize-=1f;lines=layout() }
-                canvas.translate(50f,50f)
-                canvas.save();canvas.clipRect(0,0,740,1460);lines.draw(canvas);canvas.restore()
-                if(lines.height>1460)canvas.drawText("…  Full text in Markdown",0f,1500f,paint)
-                stream.drawImage(JPEGFactory.createFromImage(doc,panel,.96f),537f,30f,285f,535f)
-                panel.recycle()
-             }
-             if(!single){
-                stream.setLineWidth(.3f)
-                for(j in 1..3){
-                   stream.moveTo(left+6,bottom+12*j)
-                   stream.lineTo(left+cw-6,bottom+12*j);stream.stroke()
-                }
-             }
-             val lines=JSONArray(s.boxes)
+             fun searchable(lines:JSONArray,x:Float,y:Float,h:Float,ratio:Float){
              for(k in 0 until lines.length()){
                val line=lines.getJSONArray(k)
                val logical=line.getString(0).replace(Regex("[\\p{Cc}\\p{Cf}]")," ").trim()
@@ -140,6 +105,72 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                stream.newLineAtOffset(x+line.getInt(1)*ratio,y+h-line.getInt(4)*ratio+fs*.12f)
                stream.showText(text);stream.endText();stream.endMarkedContent()
              }
+             }
+         val study=f==Format.STUDY
+         val slide=group.first()
+         val studyText=if(study){
+            val reviewed=slide.approvedNote()
+            val excerpt=reviewed.ifBlank{slide.summary}
+            listOf(stamp(slide.time),excerpt,slide.note).filter{it.isNotBlank()}.joinToString("\n\n")
+         }else ""
+         val below=study && studyText.length<=270 && studyText.count{it=='\n'}<=6
+         val cw=if(study && !below)520f else (size.width-24)/f.cols
+         val ch=if(below)433f else (size.height-24)/f.rows
+         group.forEachIndexed{i,s->
+           val b=printCopy(rendered(s),f)
+           try{
+             val left=12+cw*(i%f.cols); val bottom=size.height-12-ch*(i/f.cols+1)
+             val notes=if(single)0f else 42f
+             val ratio=min((cw-10)/b.width,(ch-10-notes)/b.height)
+             val w=b.width*ratio; val h=b.height*ratio
+             val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
+             stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
+             if(f==Format.STUDY){
+                val text=studyText
+                val px=if(below)17f else 537f
+                val py=if(below)16f else 30f
+                val pw=if(below)808f else 285f
+                val ph=if(below)132f else 535f
+                val zoom=3f
+                val panel=Bitmap.createBitmap((pw*zoom).toInt(),(ph*zoom).toInt(),Bitmap.Config.ARGB_8888)
+                val canvas=Canvas(panel)
+                canvas.drawColor(Color.rgb(237,246,244))
+                val paint=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
+                   textSize=39f;color=Color.rgb(12,56,60)
+                }
+                val pad=30
+                val limit=panel.height-2*pad
+                fun layout()=android.text.StaticLayout.Builder.obtain(text,0,text.length,paint,panel.width-2*pad)
+                  .setLineSpacing(5f,1f).setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).build()
+                var lines=layout()
+                while(lines.height>limit && paint.textSize>26f){paint.textSize-=1f;lines=layout()}
+                val clipped=lines.height>limit
+                val boxes=JSONArray()
+                var end=0
+                for(j in 0 until lines.lineCount){
+                   if(lines.getLineBottom(j)>limit-(if(clipped)45 else 0))break
+                   end=lines.getLineBottom(j)
+                   val value=text.substring(lines.getLineStart(j),lines.getLineEnd(j)).trim()
+                   if(value.isEmpty())continue
+                   boxes.put(JSONArray().put(value).put(pad+lines.getLineLeft(j).toInt())
+                     .put(pad+lines.getLineTop(j)).put(pad+lines.getLineRight(j).toInt())
+                     .put(pad+lines.getLineBaseline(j)))
+                }
+                canvas.translate(pad.toFloat(),pad.toFloat())
+                canvas.save();canvas.clipRect(0,0,panel.width-2*pad,end);lines.draw(canvas);canvas.restore()
+                if(clipped)canvas.drawText("…  Full text in Markdown",0f,limit-5f,paint)
+                stream.drawImage(JPEGFactory.createFromImage(doc,panel,.96f),px,py,pw,ph)
+                searchable(boxes,px,py,ph,1f/zoom)
+                panel.recycle()
+             }
+             if(!single){
+                stream.setLineWidth(.3f)
+                for(j in 1..3){
+                   stream.moveTo(left+6,bottom+12*j)
+                   stream.lineTo(left+cw-6,bottom+12*j);stream.stroke()
+                }
+             }
+             searchable(JSONArray(s.boxes),x,y,h,ratio)
            } finally {b.recycle()}
            progress(++index)
          }

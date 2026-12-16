@@ -1,4 +1,9 @@
-# SlideExtract Study 0.5.1
+# SlideExtract Study 0.5.2
+
+ثبّت التحديث فوق النسخة السابقة دون حذفها. أعد استيراد الفيديو كمشروع جديد مع تفعيل الاقتصاص التلقائي للحصول على التحسينات. يمكنك إعادة تصدير مشروع قديم للاستفادة من تخطيط PDF الجديد فقط.
+
+With automatic framing enabled, moving corner tiles with matching frame edges and stable interior detail can be excluded from comparison and OCR. The original picture remains intact. Review hidden slides when important changes occur within a corner. Adjacent duplicate frames now share a speech interval on first transcription. Revisited slides keep their timestamps. Study PDF includes a text layer for visible notes and places short notes below a larger slide. Long notes still have a space limit. Use Markdown for full text.
+
 
 Early Android prototype for turning local lecture videos into study material. Kotlin, Compose Material 3, Room FTS4, MediaCodec, Tesseract and PDFBox. English and Arabic interface. Android 10+, 64-bit ARM or x86.
 

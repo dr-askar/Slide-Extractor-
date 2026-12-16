@@ -1,6 +1,7 @@
 package pro.slide
 
 import android.graphics.BitmapFactory
+import org.json.JSONArray
 import kotlin.math.*
 
 // A term or a sign can change the meaning of an otherwise identical lecture slide.
@@ -30,7 +31,7 @@ fun repeated(a:IntArray,b:IntArray,first:String,second:String):Boolean{
  test(0,0)
  if(best>1500)for(dy in -2..2)for(dx in -2..2)if(dx!=0||dy!=0)test(dx,dy)
  if(best>13500)return false
- val dx=(offset+W/2+W)%W-W/2
+ val dx=Math.floorMod(offset+W/2,W)-W/2
  val dy=(offset-dx)/W
  var total=0;var strong=0;var peak=0;var sum=0L
  val blocks=IntArray(20*12)
@@ -57,34 +58,74 @@ fun repeated(a:IntArray,b:IntArray,first:String,second:String):Boolean{
  return common>=union*.9 && abs(t1.size-t2.size)<=2 && peak<=34 && total<=180
 }
 
-private data class Fingerprint(val slide:Slide,val pixels:IntArray)
-class RecentSlides {
- private val recent=ArrayDeque<Fingerprint>()
- fun match(s:Slide,pixels:IntArray):Slide?{
-    val owner=recent.lastOrNull{repeated(it.pixels,pixels,it.slide.text,s.text)}
-    if(owner!=null){
-       recent.remove(owner)
-       recent.addLast(owner)
-       return owner.slide
+private data class Fingerprint(val slide:Slide,val pixels:IntArray,val width:Int,val height:Int){
+ fun outside(tile:Inset):Slide{
+    if(slide.boxes=="[]")return slide
+    val lines=JSONArray(slide.boxes)
+    if(lines.length()==0)return slide
+    val kept=JSONArray()
+    for(i in 0 until lines.length()){
+       val row=lines.getJSONArray(i)
+       val x=(row.getInt(1)+row.getInt(3))*W/(2*width)
+       val y=(row.getInt(2)+row.getInt(4))*H/(2*height)
+       if(x !in tile.left until tile.right || y !in tile.top until tile.bottom)kept.put(row)
     }
-    if(recent.size>=20)recent.removeFirst()
-    recent.addLast(Fingerprint(s,pixels))
-    return null
+    if(kept.length()==lines.length())return slide
+    val text=(0 until kept.length()).joinToString("\n"){kept.getJSONArray(it).getString(0)}
+    return slide.copy(text=text,boxes=kept.toString())
+ }
+}
+
+internal fun sameBody(a:IntArray,b:IntArray,tile:Inset,first:String,second:String):Boolean{
+ val left=a.clone();val right=b.clone()
+ tile.clear(left);tile.clear(right)
+ return repeated(left,right,first,second)
+}
+
+class RecentSlides(private val auto:Boolean=true){
+ private val recent=ArrayDeque<Fingerprint>()
+ fun match(s:Slide,pixels:IntArray,width:Int=W,height:Int=H,
+           edit:(Slide)->Unit={}):Slide?{
+   val frame=Fingerprint(s,pixels,width,height)
+   var clean=s
+   val owner=recent.lastOrNull{old->
+      val tile=if(auto)speakerTile(old.pixels,frame.pixels) else null
+      if(tile==null)repeated(old.pixels,frame.pixels,old.slide.text,s.text)
+      else {
+         val first=old.outside(tile)
+         val second=frame.outside(tile)
+         val match=sameBody(old.pixels,frame.pixels,tile,first.text,second.text)
+         if(match){
+            clean=second
+            if(first!==old.slide)edit(first)
+         }
+         match
+      }
+   }
+   if(owner==null){
+      if(recent.size>=20)recent.removeFirst()
+      recent.addLast(frame)
+   }else{
+      recent.remove(owner)
+      recent.addLast(owner)
+      edit(clean.copy(hidden=true,repeatOf=owner.slide.id,flag="Repeat · "+stamp(owner.slide.time)))
+   }
+   return owner?.slide
  }
 }
 
 // No bitmaps or frame buffers are held between iterations. A repeat keeps
 // its real timestamp so later speech is still assigned to the right topic.
 fun hideRepeats(db:Store,id:Long){
- val cache=RecentSlides()
+
  val edits=mutableListOf<Slide>()
+ val cache=RecentSlides(db.project(id)?.auto==true)
  for(s in db.timeline(id)){
    if(s.hidden)continue
    val src=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=2})?:continue
    val b=warp(src,s.crop.quad())
-   val pixels=try{signature(b)}finally{b.recycle()}
-   val owner=cache.match(s,pixels)?:continue
-   edits+=s.copy(hidden=true,repeatOf=owner.id,flag="Repeat · "+stamp(owner.time))
+   val frame=try{Fingerprint(s,signature(b),b.width*2,b.height*2)}finally{b.recycle()}
+   cache.match(s,frame.pixels,frame.width,frame.height){edits+=it}
  }
  if(edits.isNotEmpty())db.writeBatch(edits)
 }

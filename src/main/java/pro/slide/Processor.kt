@@ -25,7 +25,15 @@ class Reader(c:Context,lang:String):AutoCloseable {
    }
    check(engine.init(c.noBackupFilesDir.path,lang)){"OCR initialization failed"}
  }
- fun scan(b:Bitmap,s:Slide,deep:Boolean=false):Slide {
+ fun scan(b:Bitmap,s:Slide,deep:Boolean=false,tile:Inset?=null):Slide {
+   if(tile!=null){
+      val clean=b.copy(Bitmap.Config.ARGB_8888,true)
+      try{
+        Canvas(clean).drawRect(tile.left*b.width/W.toFloat(),tile.top*b.height/H.toFloat(),
+            tile.right*b.width/W.toFloat(),tile.bottom*b.height/H.toFloat(),Paint().apply{color=Color.WHITE})
+        return scan(clean,s,deep)
+      }finally{clean.recycle()}
+   }
    val first=pass(b,s,1f,TessBaseAPI.PageSegMode.PSM_AUTO)
    val clearPage=!deep && first.quality>=92 && first.text.length>60
    val factor=(2400f/maxOf(b.width,b.height)).coerceIn(1f,3f)
@@ -275,6 +283,8 @@ class Processor:Service(){
    db.save(saved)
    var best=0.0
    var active:Slide?=null
+   var previousFrame:IntArray?=null
+   var activeTile:Inset?=null
    var pending:Diff?=null
    var reason="Paused"
    var checked=0L
@@ -299,7 +309,7 @@ class Processor:Service(){
          var s=active?:return
          if(reader!=null){
             val b=rendered(s)
-            try{s=reader.scan(b,s)}finally{b.recycle()}
+            try{s=reader.scan(b,s,tile=activeTile)}finally{b.recycle()}
          }
          val old=prior
          val merge=reader!=null && p.collapse && old!=null && buildAllowed(old.text,s.text,pending!!)
@@ -324,10 +334,15 @@ class Processor:Service(){
              left=(panel[0]*W).toInt()+3, right=(panel[2]*W).toInt()-3,
              top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
          val r=if(p.screen && p.captions)captionRegion(area) else area
-         val empty=p.live && a.count{it>35}<N/250
+         val tile=if(auto && panel==full && r.left==0 && r.right==W)
+            previousFrame?.let{speakerTile(it,a)} else null
+         previousFrame=a
+         val empty=darkFrame(a,tile)
+         if(tile!=null && !empty && active!=null && !gate.probing)activeTile=tile
          val d=if(empty)null else gate.offer(a,ms,r)
          if(d!=null){
             finish()
+            activeTile=tile
             pending=d
             best=-1.0
             active=Slide(project=p.id,time=gate.startedAt,quality=if(p.live && p.ocr)-1 else 100,path=File(dir,"$ms.jpg").path,
