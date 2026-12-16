@@ -1,7 +1,7 @@
 package pro.slide
 
-// PDF readers commonly reconstruct RTL from visual glyph order. Keep the
-// logical Unicode value in ActualText and leave embedded Latin/numbers intact.
+// Reorder Arabic for the invisible search layer.
+// Leave Latin and numbers intact.
 private val arabicRun=Regex("""[\u0621-\u065F\u0671-\u06D3]+(?: [\u0621-\u065F\u0671-\u06D3]+)*""")
 internal fun pdfGlyphs(line:String)=arabicRun.replace(line){run->
    Regex("""\P{M}\p{M}*""").findAll(run.value).map{it.value}.toList().asReversed().joinToString("")
@@ -46,6 +46,11 @@ internal fun repairLine(line:String,reference:String):String{
 internal fun Slide.exportDraft():String{
  val value=currentDraft()
  if(approved || value.isBlank())return value
- if(uncertainPair(readableText(),transcript))return sourcePair(readableText(),transcript,draftLanguage)
+ if(protectSources(readableText(),transcript) || uncertainPair(readableText(),transcript))return sourcePair(readableText(),transcript,draftLanguage)
  return value
 }
+
+// A logical replacement on top of reordered Arabic glyphs causes double
+// reversal in MuPDF. Preserve ActualText when the font dropped characters.
+internal fun needsActualText(logical:String,encoded:String)=
+ !arabicRun.containsMatchIn(logical) || encoded!=pdfGlyphs(logical)

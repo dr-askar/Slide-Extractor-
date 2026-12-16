@@ -97,13 +97,16 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                val fs=max(1f,(line.getInt(4)-line.getInt(2))*ratio*.85f)
                val target=(line.getInt(3)-line.getInt(1))*ratio
                val scale=100000f*target/max(1f,font.getStringWidth(text)*fs)
+               val actual=needsActualText(logical,text)
+               if(actual){
                val hex=logical.toByteArray(Charsets.UTF_16BE).joinToString(""){it.toUByte().toString(16).padStart(2,'0')}
                stream.appendRawCommands("/Span << /ActualText <FEFF$hex> >> BDC\n")
+               }
                stream.beginText()
                stream.setRenderingMode(RenderingMode.NEITHER)
                stream.setFont(font,fs);stream.setHorizontalScaling(scale.coerceIn(5f,800f))
                stream.newLineAtOffset(x+line.getInt(1)*ratio,y+h-line.getInt(4)*ratio+fs*.12f)
-               stream.showText(text);stream.endText();stream.endMarkedContent()
+               stream.showText(text);stream.endText();if(actual)stream.endMarkedContent()
              }
              }
          val study=f==Format.STUDY || f==Format.DRAFTS

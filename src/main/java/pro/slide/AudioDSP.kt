@@ -64,7 +64,7 @@ class PauseChunks(private val emit:(FloatArray,Boolean)->Unit) {
        for(j in i*block until i*block+block)total+=audio[j]*audio[j]
        sqrt(total/block)
     }
-    val ceiling=max(.002,energy.sorted()[(energy.size*.80).toInt()]*.22)
+    val ceiling=max(.002,energy.sortedArray()[(energy.size*.80).toInt()]*.22)
     var cut=-1
     var best=Double.MAX_VALUE
     for(i in 700 until energy.size-5){
@@ -89,12 +89,12 @@ class PauseChunks(private val emit:(FloatArray,Boolean)->Unit) {
        val v=audio[i];peak=max(peak,abs(v))
        energy+=v*v
        if(i%block==block-1){
-         if(energy/block>0.00000225)active++
+         if(energy/block>0.00000036)active++
          energy=0.0
        }
     }
-    if(active<5 || peak<.003f)return
-    val gain=(.85f/peak).coerceIn(.75f,10f)
+    if(active<5 || peak<.0012f)return
+    val gain=(.85f/peak).coerceIn(.75f,16f)
     emit(FloatArray(count){(audio[it]*gain).coerceIn(-1f,1f)},overlap)
  }
  fun finish(){
@@ -148,4 +148,56 @@ fun speechWindow(input:FloatArray):FloatArray{
    val from=if(first<40)0 else (first-16)*block
    val to=if(end>rms.lastIndex-40)data.size else minOf(data.size,(end+17)*block)
    return if(from==0 && to==data.size)data else data.copyOfRange(from,to)
+}
+
+// Preserve a one-sided microphone and avoid cancelling polarity-inverted dual mono.
+// Use a consistent side for inverted channels to avoid packet-by-packet polarity flips.
+internal fun mixStereo(left:FloatArray,right:FloatArray):FloatArray{
+ require(left.size==right.size)
+ var l=0.0;var r=0.0;var cross=0.0
+ for(i in left.indices){
+    l+=left[i]*left[i];r+=right[i]*right[i];cross+=left[i]*right[i]
+ }
+ if(l>100*r)return left
+ if(r>100*l)return right
+ if(cross<-.88*sqrt(l*r))return left
+ for(i in left.indices)left[i]=(left[i]+right[i])*.5f
+ return left
+}
+
+// Use relative power rather than a fixed peak. Accept a sustained pause
+// around the slide transition, with a bounded delay during continuous speech.
+internal class SpeechBoundary{
+ private var level=0.0
+ private var quiet=0
+ fun observe(samples:FloatArray){
+    if(samples.isEmpty())return
+    var power=0.0
+    for(v in samples)power+=v*v
+    val rms=sqrt(power/samples.size)
+    level=max(rms,level*exp(-samples.size/24000.0))
+    quiet=if(rms<max(.00025,level*.12))min(16000,quiet+samples.size) else 0
+ }
+ fun ready(deltaMs:Long)=deltaMs>=900 || (deltaMs>=-420 && quiet>=1920)
+}
+
+// Within one slide only. Keep 320 ms on each side of long silent gaps.
+// Return the original buffer when no compression is possible.
+internal fun compactSilence(data:FloatArray):FloatArray{
+ val block=320
+ var write=0;var start=0;var run=0
+ for(i in 0 until data.size/block){
+    var power=0.0
+    for(j in i*block until (i+1)*block)power+=data[j]*data[j]
+    if(power<block*0.00000016){run++;continue}
+    if(run>=75){
+       val end=(i-run+16)*block
+       data.copyInto(data,write,start,end)
+       write+=end-start;start=(i-16)*block
+    }
+    run=0
+ }
+ if(start==0)return data
+ data.copyInto(data,write,start,data.size)
+ return data.copyOf(write+data.size-start)
 }

@@ -41,7 +41,7 @@ class LocalWriter(path:String,private val keep:()->Boolean):Closeable{
     fun write(ocr:String,speech:String,language:String):String?{
        check(handle!=0L)
        if(!keep())return null
-       if(uncertainPair(ocr,speech))return sourcePair(ocr,speech,language)
+       if(protectSources(ocr,speech) || uncertainPair(ocr,speech))return sourcePair(ocr,speech,language)
        val exact=linkedSetOf<String>()
        fun separate(input:String):String{
           val narrative=input.lines().filter{line->
@@ -152,7 +152,7 @@ fun cues(s:String):List<Boolean>{
 }
 
 internal fun preserveMeaning(source:String,draft:String)=
-   cues(source)==cues(draft) && valuesIn(source).toSet().containsAll(valuesIn(draft))
+   !painConflict(source,draft) && cues(source)==cues(draft) && valuesIn(source).toSet().containsAll(valuesIn(draft))
 
 // Avoid presenting invented speech as a quote or attributing a sentence
 // to an absent slide. When the draft adds that context, keep the input.
@@ -248,4 +248,22 @@ internal fun sourcePair(ocr:String,speech:String,language:String):String{
    else->listOf("Check recording","Slide","Transcript")
  }
  return labels[0]+"\n"+labels[1]+"\n"+ocr+"\n\n"+labels[2]+"\n"+speech
+}
+
+// Preserve source wording when a model could invert a symptom or
+// reinterpret a diagnostic heading. This is a conservative fallback.
+private val painFree=Regex("""(?i)\b(painless(?:ly)?|pain[- ]free|without pain|no pain|schmerz(?:los|frei)\p{L}*|ohne Schmerzen|(?:و|ب)?(?:بدون|دون|بلا)\s+(?:أي\s+)?[أا]لم|غير مؤلم\p{L}*)\b""")
+private val painPresent=Regex("""(?i)\b(painful|pain|schmerzhaft\p{L}*|schmerzen|[وبف]?(?:ال)?(?:ألم|آلام|مؤلم\p{L}*))\b""")
+internal fun painConflict(source:String,draft:String):Boolean{
+ val input=source.replace(accents,"")
+ val output=draft.replace(accents,"")
+ return if(painFree.containsMatchIn(input))
+    !painFree.containsMatchIn(output) || painPresent.containsMatchIn(output.replace(painFree,""))
+ else painFree.containsMatchIn(output) && painPresent.containsMatchIn(input)
+}
+private val technicalHeading=Regex("""(?i)\b[a-z]{3,}(?:oma|pathy|itis|osis|emia|plasty|ectomy)s?\b""")
+internal fun protectSources(ocr:String,speech:String):Boolean{
+ if(painFree.containsMatchIn((ocr+"\n"+speech).replace(accents,"")))return true
+ val title=ocr.lineSequence().firstOrNull{it.isNotBlank()}.orEmpty()
+ return speech.any{it in 'ء'..'ي'} && technicalHeading.containsMatchIn(title)
 }

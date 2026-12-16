@@ -23,7 +23,7 @@ class Voice(c:Context,lang:String):AutoCloseable {
    if(window.isEmpty())return ""
    val stream=asr.createStream()
    try {
-      stream.acceptWaveform(window,16000)
+      stream.acceptWaveform(compactSilence(window),16000)
       asr.decode(stream)
       return asr.getResult(stream).text.trim()
    }finally{stream.release()}
@@ -92,13 +92,20 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
            val frames=info.size/channels/(if(fp)4 else 2)
            if(rate!=lastRate){resampler=VoiceResampler(rate);lastRate=rate}
            val samples=FloatArray(frames)
-           var count=0
-           repeat(frames){
-             var mono=0f
-             repeat(channels){mono+=if(fp)buf.float else buf.short/32768f}
-             samples[count++]=mono/channels
+           val right=if(channels==2)FloatArray(frames) else null
+           fun readSample()=if(fp)buf.float else buf.short/32768f
+           repeat(frames){frame->
+              if(right!=null){
+                 samples[frame]=readSample()
+                 right[frame]=readSample()
+              }else{
+                 var sum=0f
+                 repeat(channels){sum+=readSample()}
+                 samples[frame]=sum/channels
+              }
            }
-           receive(info.presentationTimeUs/1000-origin,resampler!!.convert(samples))
+           val mono=if(right==null)samples else mixStereo(samples,right)
+           receive(info.presentationTimeUs/1000-origin,resampler!!.convert(mono))
         }
         if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
       }finally{codec.releaseOutputBuffer(i,false)}
@@ -129,7 +136,7 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
  var total=0L
  var text=""
  var interrupted=false
- var quiet=0
+ val boundary=SpeechBoundary()
  var checked=0L
  val battery=c.getSystemService(android.os.BatteryManager::class.java)
  fun allowed():Boolean{
@@ -164,9 +171,8 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
     audioTrack(c,p,from,::allowed){at,samples->
        // Wait for a sustained lull around the visual boundary. A single
        // quiet AAC packet may just be a consonant. Never drop a packet.
-       if(samples.any{abs(it)>.019f})quiet=0 else quiet=(quiet+samples.size).coerceAtMost(16000)
-       while(i<list.lastIndex && at>=starts[i+1]-420 && allowed()){
-          if(at<starts[i+1]+360 && quiet<1600)break
+       boundary.observe(samples)
+       while(i<list.lastIndex && boundary.ready(at-starts[i+1]) && allowed()){
           complete()
        }
        total+=samples.size

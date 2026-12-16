@@ -1,5 +1,13 @@
 # SlideExtract changes
 
+## 0.5.5 · build 10 · 2026-12-16
+
+Local transcription keeps one-sided stereo microphones and avoids destructive summation on strongly inverted channels. The input gate accepts quieter audio and allows up to 16× gain. Relative RMS over decoder packets looks for a 120 ms pause near slide changes, with a 900 ms hard deadline. Whisper receives shorter internal near-silent gaps after slide assignment. No model or network dependency was added. Quiet noise can also be amplified. Continuous narration can still cross a slide boundary.
+
+For selected pain negations and English technical heading patterns with Arabic speech, preserve source wording for review during generation and unapproved export. This limited heuristic can skip useful rewriting and cannot validate clinical correctness. Avoid a second RTL reversal in MuPDF by omitting ActualText for fully encoded Arabic lines.
+
+Run the 0.5.4 Gradle checks including SpeechQualityTest. For device comparison save the old transcript first, rerun New transcript with the same model and language, compare to a manually corrected excerpt including quiet speech and transitions, count missed terms and record runtime. Check Arabic PDF search in several readers. No device accuracy or throughput gain is claimed.
+
 ## 0.5.4 · build 9 · 2026-12-16
 
 The launcher label, home screen and processing notification now use the Gradle version. The old launcher label still said 0.5.1 after updates. The package ID is unchanged.
