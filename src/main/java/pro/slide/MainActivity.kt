@@ -79,7 +79,7 @@ private fun Home(language:()->Unit){
  val db=remember{Library.of(c)}
  val scope=rememberCoroutineScope()
  val projects by remember{db.projects()}.collectAsState(emptyList())
- var id by rememberSaveable{mutableLongStateOf(-1)}
+ var id by rememberSaveable{mutableLongStateOf((c as Activity).intent.getLongExtra("project",-1L))}
  val p=projects.find{it.id==id}
  val active by Processor.running.collectAsState()
  var importing by remember{mutableStateOf(false)}
@@ -234,24 +234,18 @@ private fun Home(language:()->Unit){
  var busy by remember{mutableStateOf("")}
  var pendingPrint by remember{mutableStateOf<Format?>(null)}
  var crop by remember{mutableStateOf(false)}
+ val prefs=remember{c.getSharedPreferences("processing",0)}
+ var quick by remember(p.id){mutableStateOf(prefs.getBoolean(fastKey(p.id),false))}
  var askReset by remember{mutableStateOf(false)}
  val selected=slides.find{it.id==detail}
  val permission=rememberLauncherForActivityResult(RequestPermission()){}
  val saveFile=rememberLauncherForActivityResult(StartActivityForResult()){result->
    val to=result.data?.data
    if(result.resultCode==Activity.RESULT_OK && to!=null){
-     val list=if(format==Format.TXT)slides.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
-              else slides.filterNot{it.hidden}
-     scope.launch{
-       busy="0 / ${list.size}"
-       try{
-         withContext(Dispatchers.IO){
-           val pages=if(format==Format.TXT)list else list.map{it.withRepeats(slides,true)}
-           export(c,p,pages,format,to){i->busy="$i / ${list.size}"}}
-         c.message("✓ "+format.label)
-       }catch(e:Exception){c.message(e.message?:"Export failed")}
-       finally{busy=""}
-     }
+     val intent=Intent(c,Processor::class.java).setAction("export")
+        .putExtra("id",p.id).putExtra("format",format.name).setData(to)
+        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+     try{c.startForegroundService(intent)}catch(e:Exception){c.message(e.message?:"Export failed")}
    }
  }
  fun requestFile(f:Format){
@@ -304,10 +298,13 @@ private fun Home(language:()->Unit){
  BackHandler(busy.isNotEmpty() || selected!=null){if(busy.isEmpty())detail=-1}
  Column(Modifier.padding(horizontal=14.dp)){
    if(selected==null || running || busy.isNotEmpty()){
-   Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+p.state,color=sea,maxLines=2)
+   val taskLabel=if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
+   Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
-     Button({Processor.pause=true}){Text(if(p.live && p.duration==0L)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
+     if(!p.live || p.duration>0)Text(t("Processing continues in the background","تستمر المعالجة في الخلفية"),style=MaterialTheme.typography.bodySmall)
+     else Text(t("Keep shared content visible and the screen unlocked","أبقِ المحتوى المشترك ظاهراً والشاشة مفتوحة"),style=MaterialTheme.typography.bodySmall)
+     Button({Processor.pause=true}){Text(if(Processor.exporting.collectAsState().value)t("Cancel export","إلغاء التصدير") else if(p.live && p.duration==0L)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
    }else if(busy.isNotEmpty()){
       Text(busy);LinearProgressIndicator(Modifier.fillMaxWidth())
    }else if(setup){
@@ -315,6 +312,11 @@ private fun Home(language:()->Unit){
        Text(t("Extraction settings","إعدادات الاستخراج"),fontSize=22.sp,fontWeight=FontWeight.Bold)
        if(p.audioOnly)Text(t("Audio only · 90-second sections","صوت فقط · كل مقطع ٩٠ ثانية"))
        else {
+       Setting(t("Fast scan · fewer OCR passes","مسح سريع · جولات قراءة أقل"),quick){
+          quick=it;prefs.edit().putBoolean(fastKey(p.id),it).apply()
+       }
+       if(quick)Text(t("Short slides or small text may be missed. Speech quality is unchanged.",
+          "قد تفوت شرائح قصيرة أو نصوص صغيرة. تبقى جودة التفريغ كما هي."),style=MaterialTheme.typography.bodySmall)
        Setting(t("Detect slide area & webcam","اكتشاف حدود الشريحة والكاميرا"),p.auto){update(p.copy(auto=it))}
        Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
        Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
@@ -339,7 +341,7 @@ private fun Home(language:()->Unit){
           "لم يصل صوت وسائط مسموح. يمكنك ربط تسجيل أو ملف ترجمة موقّت."),style=MaterialTheme.typography.bodySmall)
      if(p.screen && slides.isEmpty() && p.state=="No visible slides")
        Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
-     if(!reading && slides.any{!it.hidden}){
+     if(!reading && active==null && slides.any{!it.hidden}){
         val readyDrafts=remember(slides){slides.filterNot{it.hidden || it.draft.isBlank()}
            .map{it.withRepeats(slides)}.filter{it.currentDraft().isNotBlank()}}
         val reviewed=readyDrafts.count{it.approved}
@@ -360,7 +362,7 @@ private fun Home(language:()->Unit){
            }){f->if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)}
            val remain=remember(slides){slides.count{!it.hidden && it.canWrite() &&
               (it.draft.isEmpty() || it.withRepeats(slides).currentDraft().isEmpty())}}
-           if(remain>0)RewriteButton(p,enabled=active==null)
+           if(remain>0)RewriteButton(p)
            else if(slides.any{it.draft.isNotBlank()})Text(
              t("Open a slide to review","افتح شريحة للمراجعة"),Modifier.align(Alignment.CenterVertically),color=sea)
         }

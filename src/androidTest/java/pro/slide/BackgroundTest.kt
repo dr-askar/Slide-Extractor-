@@ -1,0 +1,44 @@
+package pro.slide
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class BackgroundTest {
+ @Test fun localLectureAfterHome(){
+    val inst=InstrumentationRegistry.getInstrumentation()
+    assumeTrue(Build.VERSION.SDK_INT==30 && Build.HARDWARE in setOf("ranchu","goldfish")
+        && inst.context.assets.list("").orEmpty().contains("ci-emulator"))
+    val c=inst.targetContext
+    val db=Library.of(c)
+    val file=File(c.cacheDir,"background-test.mp4")
+    inst.context.assets.open("lecture.mp4").use{input->file.outputStream().use{input.copyTo(it)}}
+    val p=Project(uri=Uri.fromFile(file).toString(),title="Background QA",duration=9000,collapse=false)
+    db.save(p)
+    val activity=inst.startActivitySync(Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    try{
+       c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",p.id))
+       inst.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+       val deadline=SystemClock.elapsedRealtime()+120000
+       while(SystemClock.elapsedRealtime()<deadline){
+          val state=db.project(p.id)?.state.orEmpty()
+          if(state!="Ready" && Processor.running.value==null)break
+          SystemClock.sleep(150)
+       }
+       assertEquals("Complete",db.project(p.id)?.state)
+       assertEquals(p.duration,db.project(p.id)?.pos)
+       assertTrue(db.timeline(p.id).size>=2)
+    }finally{
+       inst.runOnMainSync{activity.finish()}
+       if(Processor.running.value==null){
+          db.clear(p.id);db.remove(p.id);c.folder(p.id).deleteRecursively();file.delete()
+       }
+    }
+ }
+}

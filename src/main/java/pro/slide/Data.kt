@@ -46,6 +46,7 @@ abstract class Store {
  @Query("SELECT * FROM Project ORDER BY id DESC") abstract fun projects():Flow<List<Project>>
  @Query("SELECT * FROM Project WHERE id=:id") abstract fun project(id:Long):Project?
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun save(p:Project)
+ @Query("SELECT * FROM Slide WHERE project=:id ORDER BY rank") abstract fun forExport(id:Long):List<Slide>
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY rank") abstract fun slides(id:Long):Flow<List<Slide>>
  @Query("SELECT * FROM Slide WHERE project=:id ORDER BY time DESC LIMIT 1") abstract fun last(id:Long):Slide?
  @Query("SELECT * FROM Slide WHERE project=:id AND (hidden=0 OR repeatOf>0) ORDER BY time") abstract fun timeline(id:Long):List<Slide>

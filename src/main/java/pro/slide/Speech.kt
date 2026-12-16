@@ -65,17 +65,20 @@ private fun audioTrack(c:Context,p:Project,from:Long,keep:()->Boolean,receive:(L
     val info=MediaCodec.BufferInfo()
     var end=false;var stalled=0;var resampler:VoiceResampler?=null;var lastRate=0
     while(keep()){
-      if(!end){
-        val i=codec.dequeueInputBuffer(8000)
-        if(i>=0){
+      var queued=0
+      while(!end && queued<6){
+        val i=codec.dequeueInputBuffer(0)
+        if(i<0)break
+        queued++
+        run{
            val n=extractor.readSampleData(checkNotNull(codec.getInputBuffer(i)).apply{clear()},0)
            if(n<0){end=true;codec.queueInputBuffer(i,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM)}
            else{codec.queueInputBuffer(i,0,n,extractor.sampleTime,0);extractor.advance()}
         }
       }
-      val i=codec.dequeueOutputBuffer(info,8000)
+      val i=codec.dequeueOutputBuffer(info,decodeWaitUs(queued))
       if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED)fmt=codec.outputFormat
-      if(i<0){check(++stalled<1300){"Audio decoder timeout"};continue}
+      if(i<0){if(queued>0)stalled=0;check(++stalled<2100){"Audio decoder timeout"};continue}
       stalled=0
       try{
         if(p.screen && info.presentationTimeUs>=(origin+p.duration)*1000)break

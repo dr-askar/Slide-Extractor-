@@ -64,6 +64,17 @@ private fun Image.rgb(limit:Int,rotation:Int):Bitmap{
  }
  for(y in 0 until h){
    val j=rect.top+y*rect.height()/h
+   if(limit==400){
+      // The gate consumes luma only. Avoid UV plane reads and RGB
+      // reconstruction for all analysis thumbnails. Stored slides stay RGB.
+      for(x in 0 until w){
+         val i=rect.left+x*rect.width()/w
+         val gray=((298*(read(0,i,j)-16)+128) shr 8).coerceIn(0,255)
+         row[x]=Color.rgb(gray,gray,gray)
+      }
+      dst.setPixels(row,0,w,0,y,w,1)
+      continue
+   }
    for(x in 0 until w){
       val i=rect.left+x*rect.width()/w
       val l=298*(read(0,i,j)-16)
@@ -103,16 +114,19 @@ fun decode(c:Context,p:Project,keep:()->Boolean,consume:Consumer){
    var end=false; val info=MediaCodec.BufferInfo()
    var idle=0
    while(keep()){
-      if(!end){
-        val i=d.dequeueInputBuffer(5000)
-        if(i>=0){
+      var queued=0
+      while(!end && queued<6){
+        val i=d.dequeueInputBuffer(0)
+        if(i<0)break
+        queued++
+        run{
           val size=e.readSampleData(d.getInputBuffer(i)!!.apply{clear()},0)
           if(size<0){d.queueInputBuffer(i,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM);end=true}
           else {d.queueInputBuffer(i,0,size,e.sampleTime,0);e.advance()}
         }
       }
-      val i=d.dequeueOutputBuffer(info,5000)
-      if(i<0){check(++idle<2000);continue}
+      val i=d.dequeueOutputBuffer(info,decodeWaitUs(queued))
+      if(i<0){if(queued==0)check(++idle<2000) else idle=0;continue}
       idle=0
       try{
         val ms=info.presentationTimeUs/1000

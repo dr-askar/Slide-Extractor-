@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 
-class Reader(c:Context,lang:String):AutoCloseable {
+class Reader(c:Context,lang:String,private val quick:Boolean=false):AutoCloseable {
  private val engine=TessBaseAPI()
  init {
    val dir=File(c.noBackupFilesDir,"tessdata").apply{mkdirs()}
@@ -35,8 +35,9 @@ class Reader(c:Context,lang:String):AutoCloseable {
       }finally{clean.recycle()}
    }
    val first=pass(b,s,1f,TessBaseAPI.PageSegMode.PSM_AUTO)
+   if(canSkipEnhancement(quick,deep,first.quality,first.text))return first
    val clearPage=!deep && first.quality>=92 && first.text.length>60
-   val factor=(2400f/maxOf(b.width,b.height)).coerceIn(1f,3f)
+   val factor=((if(quick && !deep)1800f else 2400f)/maxOf(b.width,b.height)).coerceIn(1f,3f)
    val enhanced=prepareText(b,(b.width*factor).toInt(),(b.height*factor).toInt())
    try{
      val candidates=mutableListOf(first)
@@ -182,28 +183,34 @@ fun rendered(s:Slide):Bitmap=warp(requireNotNull(BitmapFactory.decodeFile(s.path
 
 class Processor:Service(){
  companion object {
+    val exporting=MutableStateFlow(false)
+    val exportLabel=MutableStateFlow("")
     val running=MutableStateFlow<Long?>(null)
     @Volatile var pause=false
  }
  private var liveMode=false
+ private var projectId=-1L
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  private val nm by lazy{getSystemService(NotificationManager::class.java)}
  private val power by lazy{getSystemService(PowerManager::class.java)}
  private fun notification(label:String):Notification{
-   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),
-      PendingIntent.FLAG_IMMUTABLE)
+   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).putExtra("project",projectId),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    val stop=PendingIntent.getService(this,1,Intent(this,Processor::class.java).setAction("pause"),
      PendingIntent.FLAG_IMMUTABLE)
-   return Notification.Builder(this,"slides").setContentTitle("SlideExtract Pro")
+   return Notification.Builder(this,"slides").setContentTitle("SlideExtract "+BuildConfig.VERSION_NAME)
     .setSmallIcon(R.drawable.ic_slide).setOngoing(true).setOnlyAlertOnce(true)
     .setContentText(label).setContentIntent(open)
-    .addAction(Notification.Action.Builder(null,if(liveMode)"Stop sharing" else "Pause",stop).build()).build()
+    .addAction(Notification.Action.Builder(null,if(liveMode)"Stop sharing" else if(exporting.value)"Cancel export" else "Pause",stop).build()).build()
  }
  override fun onBind(i:Intent?)=null
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
    if(i?.action=="pause"){pause=true;if(running.value==null)stopSelf();return START_NOT_STICKY}
    if(running.value!=null) return START_NOT_STICKY
    val id=i?.getLongExtra("id",-1)?:-1L
+   if(id<0){stopSelf(startId);return START_NOT_STICKY}
+   projectId=id
+   exporting.value=i?.action=="export"
    nm.createNotificationChannel(NotificationChannel("slides","Extraction",NotificationManager.IMPORTANCE_LOW))
    @Suppress("DEPRECATION")
    val consent=i?.getParcelableExtra<Intent>("consent")
@@ -211,14 +218,47 @@ class Processor:Service(){
    startForeground(23,notification(if(liveMode)"Capturing slides · Stop to finish" else "Preparing…"),
       if(liveMode) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else if(Build.VERSION.SDK_INT>=35)
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+   val restart=canReplay(i?.action,liveMode)
    running.value=id; pause=false
    scope.launch {
       val lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"slide:decode")
+      lock.setReferenceCounted(false)
+      // A bounded lease remains active only while this job is running.
+      val renewal=launch(Dispatchers.Default){
+         while(isActive){
+            delay(10*60_000L)
+            if(isActive)lock.acquire(15*60_000L)
+         }
+      }
       try {
-        lock.acquire(2*60*60*1000L)
+        lock.acquire(15*60_000L)
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
         try{
+           if(i?.action=="export"){
+              val format=Format.valueOf(requireNotNull(i.getStringExtra("format")))
+              val dest=requireNotNull(i.data)
+              val all=db.forExport(id)
+              val list=if(format==Format.TXT)all.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
+                 else all.filterNot{it.hidden}.map{it.withRepeats(all,true)}
+              var last=-2000L
+              try{
+                 export(this@Processor,p,list,format,dest){page->
+                    if(pause)throw CancellationException("Export cancelled")
+                    val now=SystemClock.elapsedRealtime()
+                    if(now-last>750 || page==list.size){
+                       val label="Export · $page / ${list.size}"
+                       exportLabel.value=label;nm.notify(23,notification(label));last=now
+                    }
+                 }
+                 withContext(Dispatchers.Main){message("✓ "+format.label)}
+              }catch(e:CancellationException){
+                 withContext(NonCancellable+Dispatchers.Main){message("Export cancelled · تم إلغاء التصدير")}
+              }catch(e:Exception){
+                 withContext(Dispatchers.Main){message(e.message?:"Export failed")}
+              }finally{exportLabel.value=""}
+              return@launch
+           }
            if(i?.action=="rewrite"){
               writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
                  i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))}
@@ -231,9 +271,10 @@ class Processor:Service(){
               return@launch
            }
            if(i?.action!="speech"){
-              if(p.audioOnly) audioSections(this@Processor,p,db)
-              else {
-                 if(i?.action!="read")process(p,db,consent)
+              if(p.audioOnly){
+                 if(p.pos<p.duration)audioSections(this@Processor,p,db)
+              }else {
+                 if(i?.action!="read" && (liveMode || p.duration==0L || p.pos<p.duration))process(p,db,consent)
                  val captured=db.project(id)?:return@launch
                  if(captured.live && captured.ocr && db.pendingOcr(id)>0){
                     liveMode=false
@@ -245,11 +286,11 @@ class Processor:Service(){
                        nm.notify(23,notification(it))
                     }
                  }
-                 if(db.project(id)?.state=="Complete") hideRepeats(db,id)
+                 if(db.project(id)?.state=="Complete" && !pause) hideRepeats(db,id)
               }
            }
            val ready=db.project(id)?:return@launch
-           if(ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.state=="Complete")){
+           if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
               speech(this@Processor,ready,db,{!pause}){status->
                  label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
@@ -265,17 +306,19 @@ class Processor:Service(){
            db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}
         }
       } finally {
-        if(lock.isHeld) lock.release()
-        withContext(NonCancellable+Dispatchers.Main){running.value=null;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
+        withContext(NonCancellable){renewal.cancelAndJoin()}
+        if(lock.isHeld)lock.release()
+        withContext(NonCancellable+Dispatchers.Main){exporting.value=false;running.value=null;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
       }
    }
-   return START_NOT_STICKY
+   return if(restart)START_REDELIVER_INTENT else START_NOT_STICKY
  }
  override fun onDestroy(){pause=true;scope.cancel();super.onDestroy()}
  override fun onTimeout(startId:Int,fgsType:Int){pause=true;stopSelf()}
 
  private fun process(p:Project,db:Store,consent:Intent?){
    val dir=folder(p.id)
+   val quick=!p.live && getSharedPreferences("processing",0).getBoolean(fastKey(p.id),false)
    val gate=Gate(if(p.camera)1000 else 680)
    val layout=Layout()
    var prior=db.last(p.id)
@@ -315,7 +358,7 @@ class Processor:Service(){
       }
       return !pause
    }
-   (if(p.ocr && !p.live) Reader(this,p.language) else null).use{reader->
+   (if(p.ocr && !p.live) Reader(this,p.language,quick) else null).use{reader->
       fun finish(){
          var s=active?:return
          if(reader!=null){
@@ -365,7 +408,7 @@ class Processor:Service(){
          if(s!=null && !empty && !gate.probing){
            val score=quality(a,r)
            if(score>best*1.12){
-             val b=frame(if(p.ocr)2304 else 1920)
+             val b=frame(if(p.ocr && !quick)2304 else 1920)
              try{storeImage(b,File(s.path))}finally{b.recycle()}
              best=score
            }
@@ -378,7 +421,7 @@ class Processor:Service(){
            nm.notify(23,notification(label))
          }
          if(thermal>=PowerManager.THERMAL_STATUS_MODERATE)Thread.sleep(65)
-         if(gate.probing)180L else 500L
+         sampleDelay(gate.probing,quick)
       }
       if(p.live)tail=capture(this,requireNotNull(consent),p,::keep,accept)
       else decode(this,p,::keep,accept)
