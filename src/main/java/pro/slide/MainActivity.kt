@@ -241,11 +241,13 @@ private fun Home(language:()->Unit){
    val to=result.data?.data
    if(result.resultCode==Activity.RESULT_OK && to!=null){
      val list=if(format==Format.TXT)slides.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
-              else slides.filterNot{it.hidden}.map{it.withRepeats(slides)}
+              else slides.filterNot{it.hidden}
      scope.launch{
        busy="0 / ${list.size}"
        try{
-         withContext(Dispatchers.IO){export(c,p,list,format,to){i->busy="$i / ${list.size}"}}
+         withContext(Dispatchers.IO){
+           val pages=if(format==Format.TXT)list else list.map{it.withRepeats(slides,true)}
+           export(c,p,pages,format,to){i->busy="$i / ${list.size}"}}
          c.message("✓ "+format.label)
        }catch(e:Exception){c.message(e.message?:"Export failed")}
        finally{busy=""}
@@ -338,9 +340,19 @@ private fun Home(language:()->Unit){
      if(p.screen && slides.isEmpty() && p.state=="No visible slides")
        Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
      if(!reading && slides.any{!it.hidden}){
+        val readyDrafts=remember(slides){slides.filterNot{it.hidden || it.draft.isBlank()}
+           .map{it.withRepeats(slides)}.filter{it.currentDraft().isNotBlank()}}
+        val reviewed=readyDrafts.count{it.approved}
+        val usable=readyDrafts.count{!it.approved && review(it,it.exportDraft(),it.draftLanguage).added.isEmpty()}
+        val total=slides.count{!it.hidden}
+        Text(t("Study PDF · $reviewed/$total reviewed · $usable unreviewed drafts available",
+          "ملف الدراسة · $reviewed من $total معتمدة · $usable مسودة متاحة"),style=MaterialTheme.typography.bodySmall)
+        if(usable>0)Text(t("Choose PDF + AI drafts to include marked drafts. Other pages use transcript excerpts.",
+          "اختر تصدير المسودات لإدراجها مع تمييزها. لبقية الصفحات تُستخدم مقتطفات التفريغ."),style=MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
            ExportMenu(Format.entries.filter{
               when{
+                 it==Format.DRAFTS->usable>0
                  it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
                  p.audioOnly->it==Format.MD || it==Format.STUDY
                  else->true

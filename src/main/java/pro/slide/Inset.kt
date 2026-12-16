@@ -5,6 +5,7 @@ import kotlin.math.abs
 // Look for a framed corner tile with a persistent badge and a moving interior.
 // Work in the same coordinates as the gate. A single still is insufficient.
 data class Inset(val left:Int,val top:Int,val right:Int,val bottom:Int){
+ fun padded()=Inset(maxOf(0,left-2),maxOf(0,top-2),minOf(W,right+2),minOf(H,bottom+2))
  fun clear(a:IntArray){
     for(y in top until bottom)a.fill(255,y*W+left,y*W+right)
  }
@@ -54,4 +55,45 @@ fun speechIntervals(list:List<Slide>):List<List<Slide>> {
     else groups.add(mutableListOf(s))
  }
  return groups
+}
+
+// Learn the tile footprint over multiple changes. A speaker switch or the
+// disappearance of a tile often removes one of the two detectable outlines.
+internal class TileHistory {
+ private val observations=ArrayDeque<Inset?>()
+ private var previous:IntArray?=null
+ fun add(a:IntArray):Inset?{
+   val tile=previous?.let{speakerTile(it,a)}
+   previous=a
+   if(observations.size>=12)observations.removeFirst()
+   observations.addLast(tile)
+   val ref=observations.lastOrNull{it!=null}?:return null
+   val similar=observations.filterNotNull().filter{
+      abs(it.left-ref.left)<=3 && abs(it.right-ref.right)<=3 &&
+      abs(it.top-ref.top)<=5 && abs(it.bottom-ref.bottom)<=5
+   }
+   if(similar.size<2)return null
+   return Inset(similar.minOf{it.left},similar.minOf{it.top},similar.maxOf{it.right},similar.maxOf{it.bottom})
+ }
+}
+
+internal fun sameBackground(a:IntArray,b:IntArray,t:Inset):Boolean{
+ var changes=0;var corner=0
+ for(i in a.indices){
+    if(abs(a[i]-b[i])<=18)continue
+    if(i%W in t.left until t.right && i/W in t.top until t.bottom)corner++
+    else if(++changes>36)return false
+ }
+ return corner>=20
+}
+
+internal fun framed(a:IntArray,t:Inset):Boolean{
+ val x=if(t.left==0)t.right else t.left
+ val y=if(t.top==0)t.bottom else t.top
+ val vertical=(maxOf(1,x-3)..minOf(W-1,x+3)).any{col->
+    (t.top until t.bottom).count{row->abs(a[row*W+col]-a[row*W+col-1])>12}>(t.bottom-t.top)*.55
+ }
+ return vertical && (maxOf(1,y-6)..minOf(H-1,y+6)).any{row->
+    (t.left until t.right).count{col->abs(a[row*W+col]-a[(row-1)*W+col])>12}>(t.right-t.left)*.28
+ }
 }

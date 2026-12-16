@@ -34,7 +34,11 @@ fun preview(c:Context,p:Project,ms:Long,size:Int=1280):Bitmap {
 }
 
 fun signature(b:Bitmap):IntArray {
- val tmp=Bitmap.createScaledBitmap(b,W,H,true)
+ // Low-pass before the final reduction so fine text does not alias into
+ // isolated high-contrast pixels when the camera moves slightly.
+ val half=if(b.width>=W*3 && b.height>=H*3)Bitmap.createScaledBitmap(b,W*2,H*2,true) else b
+ val tmp=Bitmap.createScaledBitmap(half,W,H,true)
+ if(half!==b && half!==tmp)half.recycle()
  val a=IntArray(N)
  tmp.getPixels(a,0,W,0,0,W,H)
  if(tmp!==b) tmp.recycle()

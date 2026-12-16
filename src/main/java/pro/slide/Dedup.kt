@@ -82,19 +82,27 @@ internal fun sameBody(a:IntArray,b:IntArray,tile:Inset,first:String,second:Strin
  return repeated(left,right,first,second)
 }
 
-class RecentSlides(private val auto:Boolean=true){
+class RecentSlides(private val auto:Boolean=true,private val detail:((Slide)->IntArray?)?=null){
+ private val history=TileHistory()
  private val recent=ArrayDeque<Fingerprint>()
  fun match(s:Slide,pixels:IntArray,width:Int=W,height:Int=H,
            edit:(Slide)->Unit={}):Slide?{
    val frame=Fingerprint(s,pixels,width,height)
+   val known=if(auto)history.add(pixels) else null
    var clean=s
    val owner=recent.lastOrNull{old->
-      val tile=if(auto)speakerTile(old.pixels,frame.pixels) else null
+      val direct=if(auto)speakerTile(old.pixels,frame.pixels) else null
+      val tile=direct?.padded()?:known?.padded()?.takeIf{sameBackground(old.pixels,pixels,it) &&
+         (framed(old.pixels,it) || framed(pixels,it))}
       if(tile==null)repeated(old.pixels,frame.pixels,old.slide.text,s.text)
       else {
          val first=old.outside(tile)
          val second=frame.outside(tile)
-         val match=sameBody(old.pixels,frame.pixels,tile,first.text,second.text)
+         val match=sameBody(old.pixels,frame.pixels,tile,first.text,second.text) ||
+            (detail!=null && sameBackground(old.pixels,pixels,tile) &&
+             sharedTitle(first.text,second.text) && detail.invoke(first)?.let{left->
+                detail.invoke(second)?.let{right->colorMatch(left,right,tile,!comparableHeading(first.text,second.text))}
+             }==true)
          if(match){
             clean=second
             if(first!==old.slide)edit(first)
@@ -119,7 +127,7 @@ class RecentSlides(private val auto:Boolean=true){
 fun hideRepeats(db:Store,id:Long){
 
  val edits=mutableListOf<Slide>()
- val cache=RecentSlides(db.project(id)?.auto==true)
+ val cache=RecentSlides(db.project(id)?.auto==true,::detailPixels)
  for(s in db.timeline(id)){
    if(s.hidden)continue
    val src=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=2})?:continue
@@ -130,10 +138,64 @@ fun hideRepeats(db:Store,id:Long){
  if(edits.isNotEmpty())db.writeBatch(edits)
 }
 
-fun Slide.withRepeats(all:List<Slide>):Slide{
+fun Slide.withRepeats(all:List<Slide>,summarize:Boolean=false):Slide{
  val others=all.filter{it.repeatOf==id && it.hidden && it.transcript.isNotBlank()}.sortedBy{it.time}
  if(others.isEmpty())return this
  fun combine(get:(Slide)->String)=(listOf(this)+others).filter{get(it).isNotBlank()}
     .joinToString("\n\n"){"["+stamp(it.time)+"] "+get(it)}
- return copy(transcript=combine{it.transcript},summary=combine{it.summary},spoken=true)
+ val full=combine{it.transcript}
+ val sentences=(listOf(this)+others).map{it.transcript.trim()}.filter{it.isNotBlank()}
+ return copy(transcript=full,summary=if(summarize)highlights(sentences.joinToString("\n"),text)else combine{it.summary},spoken=true)
+}
+
+// A second colour check is reserved for matching headings and almost
+// identical bodies with noisy OCR over a photo. Never bypass a changed
+// measurement, negation or side in a readable line.
+internal fun sharedTitle(a:String,b:String):Boolean {
+ fun title(s:String)=s.lines().firstOrNull{line->line.count{it.isLetter()}>=9}?.trim()?.lowercase()
+ val first=title(a)?:return false
+ if(first!=title(b) || cues(a)!=cues(b))return false
+ fun readable(s:String)=s.lines().filter{line->
+    line.count{it.isLetter()}>=4 && line.any{it.isDigit()} ||
+    Regex("""(?i)\b(?:mg|ml|mm|mmhg|od|os|ou|cm)\b""").containsMatchIn(line) ||
+    line.contains('%')
+ }.flatMap{protectedTerms(it)}
+ return readable(a)==readable(b)
+}
+
+internal fun comparableHeading(a:String,b:String):Boolean {
+ if(!sharedTitle(a,b))return false
+ fun facts(s:String)=s.lines().filter{line->
+    line.count{it.isLetter()}>=4 || line.trim().matches(Regex("""[+−-]?[0-9٠-٩]+(?:[.,][0-9٠-٩]+)?%?"""))
+ }.flatMap{valuesIn(it)}
+ return facts(a)==facts(b)
+}
+
+internal fun colorMatch(a:IntArray,b:IntArray,t:Inset,strict:Boolean=false):Boolean{
+ if(a.size!=960*540 || a.size!=b.size)return false
+ var changed=0
+ var strong=0
+ var total=0L
+ for(y in 0 until 540)for(x in 0 until 960){
+    if(y in t.top*3 until t.bottom*3 && x in t.left*3 until t.right*3)continue
+    val i=y*960+x
+    val l=a[i];val r=b[i]
+    if(l==r)continue
+    val delta=maxOf(abs((l and 255)-(r and 255)),
+       abs((l shr 8 and 255)-(r shr 8 and 255)),abs((l shr 16 and 255)-(r shr 16 and 255)))
+    if(strict && delta>40)return false
+    total+=delta
+    if(delta>40)changed++
+    if(delta>80)strong++
+    if(changed>340 || strong>95 || total>480000L)return false
+ }
+ return true
+}
+
+private fun detailPixels(s:Slide):IntArray?{
+ val raw=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=2})?:return null
+ val b=warp(raw,s.crop.quad())
+ val scaled=android.graphics.Bitmap.createScaledBitmap(b,960,540,true)
+ if(b!==scaled)b.recycle()
+ return try{IntArray(960*540).also{scaled.getPixels(it,0,960,0,0,960,540)}}finally{scaled.recycle()}
 }

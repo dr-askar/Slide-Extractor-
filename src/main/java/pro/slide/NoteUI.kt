@@ -237,7 +237,7 @@ private fun exactBytes(n:Long)="%,d".format(java.util.Locale.US,n)
           Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
              OutlinedTextField(value,{editing=it},Modifier.fillMaxWidth(),minLines=3,maxLines=8,textStyle=style)
              Details(s,value)
-             Text(t("Only approved notes appear in the study PDF and Markdown.","تُضاف الصياغة المعتمدة فقط إلى ملف الدراسة وMarkdown."))
+             Text(t("PDF + Notes and Markdown use approved notes. Draft export is separate.","تُضاف الملاحظات المعتمدة إلى PDF + Notes وMarkdown. للمسودات خيار تصدير منفصل."))
              if(s.readableText().isNotBlank()){
                 Text(t("Original slide text","نص الشريحة الأصلي"),fontWeight=FontWeight.Bold)
                 SelectionContainer{Text(s.text,style=style)}

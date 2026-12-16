@@ -74,11 +74,13 @@ class Reader(c:Context,lang:String):AutoCloseable {
            improved=true
         }
      }
-     val order=(0 until lines.length()).sortedBy{lines.getJSONArray(it).optInt(5,100)}
+     val fused=Regex("[a-z]{16,}")
+     fun joined(i:Int)=fused.containsMatchIn(lines.getJSONArray(i).getString(0))
+     val order=(0 until lines.length()).sortedBy{if(joined(it))0 else lines.getJSONArray(it).optInt(5,100)}
      for(i in order){
         val line=lines.getJSONArray(i)
         val conf=line.optInt(5,100)
-        if(conf>=(if(deep)87 else 72) || attempts>=(if(deep)10 else 4))break
+        if(!joined(i) && conf>=(if(deep)87 else 72) || attempts>=(if(deep)10 else 4))break
         val old=line.getString(0)
         val x=(line.getInt(1)*factor-9).toInt().coerceAtLeast(0)
         val y=(line.getInt(2)*factor-6).toInt().coerceAtLeast(0)
@@ -90,7 +92,9 @@ class Reader(c:Context,lang:String):AutoCloseable {
         val retry=try{pass(part,s,1f,TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)}
                   finally{if(part!==enhanced)part.recycle()}
         val text=retry.text.trim()
-        if(retry.quality>=maxOf(65,conf+9) && eligible(old,text)){
+        val spacing=joined(i) && text.count{it==' '}>old.count{it==' '} &&
+           text.replace(" ","")==old.replace(" ","") && retry.quality>=60
+        if((spacing || retry.quality>=maxOf(65,conf+9)) && eligible(old,text)){
            line.put(0,text).put(5,retry.quality)
            improved=true
         }
@@ -117,6 +121,12 @@ class Reader(c:Context,lang:String):AutoCloseable {
         val position=fixed.indexOfFirst{it.getInt(2)>box.getInt(2)}
         fixed.add(if(position<0)fixed.size else position,box)
         improved=true
+     }
+     val reference=fixed.joinToString("\n"){it.getString(0)}
+     for(box in fixed){
+        val value=box.getString(0)
+        val repaired=repairLine(value,reference)
+        if(repaired!=value){box.put(0,repaired);improved=true}
      }
      if(!improved)return chosen
      val finalBoxes=JSONArray()
@@ -283,6 +293,7 @@ class Processor:Service(){
    db.save(saved)
    var best=0.0
    var active:Slide?=null
+   val history=TileHistory()
    var previousFrame:IntArray?=null
    var activeTile:Inset?=null
    var pending:Diff?=null
@@ -335,7 +346,7 @@ class Processor:Service(){
              top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
          val r=if(p.screen && p.captions)captionRegion(area) else area
          val tile=if(auto && panel==full && r.left==0 && r.right==W)
-            previousFrame?.let{speakerTile(it,a)} else null
+            history.add(a)?.takeIf{framed(a,it)} ?: previousFrame?.let{speakerTile(it,a)} else null
          previousFrame=a
          val empty=darkFrame(a,tile)
          if(tile!=null && !empty && active!=null && !gate.probing)activeTile=tile

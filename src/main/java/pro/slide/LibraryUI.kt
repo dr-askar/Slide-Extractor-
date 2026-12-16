@@ -175,7 +175,7 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
    Box{
       Button({open=true}){Text(t("Export  ▾","تصدير  ▾"))}
       DropdownMenu(open,{open=false}){
-         formats.forEach{f->DropdownMenuItem(text={Text(f.label)},onClick={open=false;save(f)})}
+         formats.forEach{f->DropdownMenuItem(text={Text(if(f==Format.DRAFTS)t(f.label,"PDF + مسودات الذكاء الاصطناعي")else f.label)},onClick={open=false;save(f)})}
       }
    }
 }

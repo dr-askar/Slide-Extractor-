@@ -40,6 +40,8 @@ class LocalWriter(path:String,private val keep:()->Boolean):Closeable{
     }
     fun write(ocr:String,speech:String,language:String):String?{
        check(handle!=0L)
+       if(!keep())return null
+       if(uncertainPair(ocr,speech))return sourcePair(ocr,speech,language)
        val exact=linkedSetOf<String>()
        fun separate(input:String):String{
           val narrative=input.lines().filter{line->
@@ -81,7 +83,7 @@ class LocalWriter(path:String,private val keep:()->Boolean):Closeable{
              note=attempt(true)?:return null
           }
           result+=when{
-             !suitable(note)->original
+             !suitable(note)->if(a.isNotBlank() && b.isNotBlank())sourcePair(a,b,language) else original
              anchored->note
              else->groundSingleSource(a,b,note)
           }
@@ -230,4 +232,20 @@ $output /no_think<|im_end|>
 </think>
 
 """
+}
+
+// Fragmentary bilingual audio is insufficient evidence to expand an acronym.
+internal fun uncertainPair(ocr:String,speech:String):Boolean{
+ val spoken=cleanSource(speech)
+ return ocr.isNotBlank() && spoken.isNotBlank() &&
+    spoken.split(Regex("""\s+""")).size<=5 && spoken.any{it in 'ء'..'ي'} &&
+    ocr.any{it in 'A'..'Z'}
+}
+internal fun sourcePair(ocr:String,speech:String,language:String):String{
+ val labels=when(language){
+   "ar"->listOf("راجع التسجيل","نص الشريحة","التفريغ الآلي")
+   "de"->listOf("Aufnahme prüfen","Folie","Transkript")
+   else->listOf("Check recording","Slide","Transcript")
+ }
+ return labels[0]+"\n"+labels[1]+"\n"+ocr+"\n\n"+labels[2]+"\n"+speech
 }

@@ -16,7 +16,7 @@ import java.util.zip.*
 import kotlin.math.*
 
 enum class Format(val label:String,val ext:String,val cols:Int=1,val rows:Int=1){
- TXT("TXT","txt"),PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
+ TXT("TXT","txt"),PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"), DRAFTS("PDF + AI drafts","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
  INK("Ink saver","pdf"), CLEAN("Whiteboard","pdf"), MD("Markdown","zip"),ANKI("Anki","apkg")
 }
 
@@ -91,7 +91,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                val line=lines.getJSONArray(k)
                val logical=line.getString(0).replace(Regex("[\\p{Cc}\\p{Cf}]")," ").trim()
                if(logical.isEmpty()) continue
-               val text=logical.map{ch->if(support.getOrPut(ch){
+               val text=pdfGlyphs(logical).map{ch->if(support.getOrPut(ch){
                    runCatching{font.getStringWidth(ch.toString())}.isSuccess
                })ch else ' '}.joinToString("").ifBlank{"?"}
                val fs=max(1f,(line.getInt(4)-line.getInt(2))*ratio*.85f)
@@ -106,13 +106,9 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                stream.showText(text);stream.endText();stream.endMarkedContent()
              }
              }
-         val study=f==Format.STUDY
+         val study=f==Format.STUDY || f==Format.DRAFTS
          val slide=group.first()
-         val studyText=if(study){
-            val reviewed=slide.approvedNote()
-            val excerpt=reviewed.ifBlank{slide.summary}
-            listOf(stamp(slide.time),excerpt,slide.note).filter{it.isNotBlank()}.joinToString("\n\n")
-         }else ""
+         val studyText=if(study)slide.studyCopy(f==Format.DRAFTS) else ""
          val below=study && studyText.length<=270 && studyText.count{it=='\n'}<=6
          val cw=if(study && !below)520f else (size.width-24)/f.cols
          val ch=if(below)433f else (size.height-24)/f.rows
@@ -125,7 +121,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
              val w=b.width*ratio; val h=b.height*ratio
              val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
              stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
-             if(f==Format.STUDY){
+             if(study){
                 val text=studyText
                 val px=if(below)17f else 537f
                 val py=if(below)16f else 30f
