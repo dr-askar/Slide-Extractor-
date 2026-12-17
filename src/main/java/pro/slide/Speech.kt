@@ -24,6 +24,7 @@ class Voice(c:Context,lang:String):AutoCloseable {
    val stream=asr.createStream()
    try {
       stream.acceptWaveform(compactSilence(window),16000)
+      Metrics.model()
       asr.decode(stream)
       return asr.getResult(stream).text.trim()
    }finally{stream.release()}

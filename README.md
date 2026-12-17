@@ -1,5 +1,8 @@
-# SlideExtract Study 0.5.5
+# SlideExtract Study 0.6.0-p0
 
+[Phase 0 diagnostics and baseline](docs/PHASE0.md) · [Engineering plan](docs/PLAN.md)
+
+نسخة قياس تجريبية. بعد المعالجة افتح **الأداء** ثم **حفظ CSV**. لم يتغير اكتشاف التكرار أو التفريغ في هذه المرحلة.
 [Version history and checks](CHANGELOG.md)
 
 لإعادة معالجة الصوت فقط افتح المشروع واختر **تفريغ جديد** وحدد لغة المحاضر. احتفظ بنسخة من التفريغ القديم قبل استبداله. لا تتغير الصور أو نصوص OCR. إذا تغير النص، قد تحتاج لإعادة صياغة المسودات المرتبطة به. قارن نفس الدقيقة من التسجيل مع Whisper Base وWhisper Small إذا كان مثبتاً.

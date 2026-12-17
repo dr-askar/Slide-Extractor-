@@ -1,5 +1,9 @@
 # SlideExtract changes
 
+## 0.6.0-p0 · build 11 · 2026-12-17
+
+Diagnostic test release with project-local stage metrics, CSV export and R8. [Reproduction and limitations](docs/PHASE0.md). No change to detection, speech segmentation or stored projects.
+
 ## 0.5.5 · build 10 · 2026-12-16
 
 Local transcription keeps one-sided stereo microphones and avoids destructive summation on strongly inverted channels. The input gate accepts quieter audio and allows up to 16× gain. Relative RMS over decoder packets looks for a 120 ms pause near slide changes, with a 900 ms hard deadline. Whisper receives shorter internal near-silent gaps after slide assignment. No model or network dependency was added. Quiet noise can also be amplified. Continuous narration can still cross a slide boundary.

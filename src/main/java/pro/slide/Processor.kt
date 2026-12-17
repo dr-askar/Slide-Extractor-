@@ -143,7 +143,7 @@ class Reader(c:Context,lang:String,private val quick:Boolean=false):AutoCloseabl
    try{
       engine.pageSegMode=TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
       engine.setImage(enhanced)
-      val text=engine.utF8Text.orEmpty().trim()
+      val text=Metrics.ocr { engine.utF8Text.orEmpty().trim() }
       return if(engine.meanConfidence()>=43 && text.count{it.isLetter()}>1)text.take(1500)else ""
    }finally{engine.clear();enhanced.recycle()}
  }
@@ -151,7 +151,7 @@ class Reader(c:Context,lang:String,private val quick:Boolean=false):AutoCloseabl
    engine.pageSegMode=mode
    engine.setImage(b)
    try{
-     val text=engine.utF8Text.orEmpty().trim()
+     val text=Metrics.ocr { engine.utF8Text.orEmpty().trim() }
      val lines=JSONArray()
      val level=TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
      val it=engine.resultIterator
@@ -234,6 +234,7 @@ class Processor:Service(){
         lock.acquire(15*60_000L)
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
+        fun stage(name:String,block:()->Unit)=Metrics.stage(this@Processor,id,name,{pause},block)
         try{
            if(i?.action=="export"){
               val format=Format.valueOf(requireNotNull(i.getStringExtra("format")))
@@ -243,14 +244,14 @@ class Processor:Service(){
                  else all.filterNot{it.hidden}.map{it.withRepeats(all,true)}
               var last=-2000L
               try{
-                 export(this@Processor,p,list,format,dest){page->
+                 stage("export"){ export(this@Processor,p,list,format,dest){page->
                     if(pause)throw CancellationException("Export cancelled")
                     val now=SystemClock.elapsedRealtime()
                     if(now-last>750 || page==list.size){
                        val label="Export · $page / ${list.size}"
                        exportLabel.value=label;nm.notify(23,notification(label));last=now
                     }
-                 }
+                 } }
                  withContext(Dispatchers.Main){message("✓ "+format.label)}
               }catch(e:CancellationException){
                  withContext(NonCancellable+Dispatchers.Main){message("Export cancelled · تم إلغاء التصدير")}
@@ -260,21 +261,21 @@ class Processor:Service(){
               return@launch
            }
            if(i?.action=="rewrite"){
-              writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
-                 i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))}
+              stage("notes"){ writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
+                 i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))} }
               return@launch
            }
            if(i?.action=="captions"){
               require(p.screen && p.captions)
-              readStrips(this@Processor,p,db,i.getStringExtra("crop").orEmpty(),i.getStringExtra("lang")?:p.language,
-                 {!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){nm.notify(23,notification(it))}
+              stage("captions"){ readStrips(this@Processor,p,db,i.getStringExtra("crop").orEmpty(),i.getStringExtra("lang")?:p.language,
+                 {!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){nm.notify(23,notification(it))} }
               return@launch
            }
            if(i?.action!="speech"){
               if(p.audioOnly){
-                 if(p.pos<p.duration)audioSections(this@Processor,p,db)
+                 if(p.pos<p.duration)stage("sections"){audioSections(this@Processor,p,db)}
               }else {
-                 if(i?.action!="read" && (liveMode || p.duration==0L || p.pos<p.duration))process(p,db,consent)
+                 if(i?.action!="read" && (liveMode || p.duration==0L || p.pos<p.duration))stage(if(liveMode)"capture" else "video"){process(p,db,consent)}
                  val captured=db.project(id)?:return@launch
                  if(captured.live && captured.ocr && db.pendingOcr(id)>0){
                     liveMode=false
@@ -282,19 +283,19 @@ class Processor:Service(){
                     val message=notification("Reading captured slides")
                     startForeground(23,message,if(Build.VERSION.SDK_INT>=35)
                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    readCaptured(this@Processor,captured,db,{!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){
+                    stage("captureOCR"){ readCaptured(this@Processor,captured,db,{!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){
                        nm.notify(23,notification(it))
-                    }
+                    } }
                  }
-                 if(db.project(id)?.state=="Complete" && !pause) hideRepeats(db,id)
+                 if(db.project(id)?.state=="Complete" && !pause) stage("dedup"){hideRepeats(db,id)}
               }
            }
            val ready=db.project(id)?:return@launch
            if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
-              speech(this@Processor,ready,db,{!pause}){status->
+              stage("speech"){ speech(this@Processor,ready,db,{!pause}){status->
                  label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
-              }
+              } }
               val incomplete=db.timeline(id).any{!it.spoken}
               db.save(ready.copy(state=when {
                 incomplete->"Audio paused"
@@ -375,6 +376,7 @@ class Processor:Service(){
          active=null
       }
       val accept:Consumer={ms,frame->
+         Metrics.frame()
          val thumb=warp(frame(400),manual)
          val a=signature(thumb)
          val aspect=thumb.width.toFloat()/thumb.height

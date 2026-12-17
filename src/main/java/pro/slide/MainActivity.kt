@@ -300,6 +300,7 @@ private fun Home(language:()->Unit){
    if(selected==null || running || busy.isNotEmpty()){
    val taskLabel=if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
    Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
+   if(active==null && busy.isEmpty())Diagnostics(p.id)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
      if(!p.live || p.duration>0)Text(t("Processing continues in the background","تستمر المعالجة في الخلفية"),style=MaterialTheme.typography.bodySmall)

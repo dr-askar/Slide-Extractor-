@@ -34,6 +34,14 @@ class BackgroundTest {
        assertEquals("Complete",db.project(p.id)?.state)
        assertEquals(p.duration,db.project(p.id)?.pos)
        assertTrue(db.timeline(p.id).size>=2)
+       val rows=c.metricsFile(p.id).readLines()
+       assertEquals(Metrics.header,rows.first())
+       val scan=rows.first{it.startsWith("video,")}.split(",")
+       assertEquals(14,scan.size)
+       assertTrue(scan[7].toLong()>0)
+       assertTrue(scan[6].toLong()>0)
+       assertTrue(rows.any{it.startsWith("dedup,")})
+       rows.forEach{android.util.Log.i("SlideQA",it)}
     }finally{
        inst.runOnMainSync{activity.finish()}
        if(Processor.running.value==null){

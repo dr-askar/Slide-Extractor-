@@ -71,6 +71,7 @@ class LocalWriter(path:String,private val keep:()->Boolean):Closeable{
              ocr.isNotBlank() && exact.isNotEmpty()
           fun attempt(retry:Boolean):String?{
              val prompt=studyPrompt(a,b,language,retry,anchored)
+             Metrics.model()
              val bytes=generate(handle,prompt.toByteArray())?:return null
              return bytes.toString(Charsets.UTF_8).substringAfterLast("</think>").substringBefore("<|").trim()
           }
