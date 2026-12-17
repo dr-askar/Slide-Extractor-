@@ -1,5 +1,9 @@
 # SlideExtract changes
 
+## 0.6.0-p2 · build 12 · 2026-12-17
+
+[Continuous speech windows](docs/CONTINUOUS.md), Room 7 checkpoints, script and prompt checks, optional detached camera detection, named model metrics. Diagnostic builds are private tests.
+
 ## 0.6.0-p0 · build 11 · 2026-12-17
 
 Diagnostic test release with project-local stage metrics, CSV export and R8. [Reproduction and limitations](docs/PHASE0.md). No change to detection, speech segmentation or stored projects.

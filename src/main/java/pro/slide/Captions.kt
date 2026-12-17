@@ -105,7 +105,7 @@ fun readStrips(c:Context,p:Project,db:Store,crop:String,language:String,keep:()-
    }
  }
  require(cues.isNotEmpty()){"No readable captions. Check crop and language"}
- db.writeBatch(alignCaptions(db.timeline(p.id),p.duration,cues,db.buildTimes(p.id)))
+ db.replaceCaptions(p.id,alignCaptions(db.timeline(p.id),p.duration,cues,db.buildTimes(p.id)))
  val limited=File(dir,"limited").exists()
  db.save(p.copy(state=if(limited)"Partial captions · storage limit" else "Complete"))
  dir.deleteRecursively()

@@ -261,7 +261,7 @@ class Processor:Service(){
               return@launch
            }
            if(i?.action=="rewrite"){
-              stage("notes"){ writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
+              stage("notes-"+(activeWriter()?.name?:"none")){ writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
                  i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))} }
               return@launch
            }
@@ -293,7 +293,7 @@ class Processor:Service(){
            val ready=db.project(id)?:return@launch
            if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
-              stage("speech"){ speech(this@Processor,ready,db,{!pause}){status->
+              stage("speech-"+(if(qualitySpeech())"small" else "base")+"-"+ready.voice){ speech(this@Processor,ready,db,{!pause}){status->
                  label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
               } }
               val incomplete=db.timeline(id).any{!it.spoken}
@@ -321,7 +321,7 @@ class Processor:Service(){
    val dir=folder(p.id)
    val quick=!p.live && getSharedPreferences("processing",0).getBoolean(fastKey(p.id),false)
    val gate=Gate(if(p.camera)1000 else 680)
-   val layout=Layout()
+   val layout=Layout(getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,false))
    var prior=db.last(p.id)
    val manual=if(p.camera && p.auto && p.crop.isEmpty()) {
       runCatching {

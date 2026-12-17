@@ -51,8 +51,8 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
  if(dialog)AlertDialog(onDismissRequest={if(progress<0)dialog=false},
     title={Text(t("Speech accuracy","دقّة التفريغ"))},
     text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-       Text(t("Base is built in. Small is optional, uses more memory and can be slower. Pick the speaker’s language for a single-language lecture. For mixed speech try Auto.",
-       "نموذج Base مدمج. نموذج Small اختياري، أبطأ ويحتاج ذاكرة أكبر. حدّد لغة المحاضر إذا كانت واحدة، وجرّب التلقائي إذا كان يخلط بين لغتين."))
+       Text(t("Base is built in. Small is optional, uses more memory and can be slower. Pick the speaker’s language for a single-language lecture. For medical lectures, select the main language even with English terms.",
+       "نموذج Base مدمج. نموذج Small اختياري، أبطأ ويحتاج ذاكرة أكبر. حدّد لغة المحاضر إذا كانت واحدة، واختر لغة الشرح الأساسية حتى مع المصطلحات الإنكليزية."))
        if(installed)Setting(t("Use Whisper Small","استخدام Whisper Small"),small){
           small=it;c.getSharedPreferences("speech",0).edit().putBoolean("quality",it).apply()
        }else{
@@ -91,8 +91,7 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
               }finally{reader.release()}
               p.copy(soundUri=uri.toString(),offsetMs=start)
            }else p
-           db.writeBatch(db.timeline(p.id).map{it.copy(spoken=false)})
-           db.save(linked.copy(voice=lang,state="Audio paused"))
+           db.restartSpeech(linked.copy(voice=lang,state="Audio paused"))
         }
         c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
      }catch(e:Exception){c.message(e.message?:"Could not start")}

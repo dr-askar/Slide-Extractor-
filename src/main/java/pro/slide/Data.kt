@@ -41,8 +41,26 @@ data class Words(@PrimaryKey @ColumnInfo(name="rowid") val id:Int,val body:Strin
 fun normalize(s:String)=s.lowercase().replace(Regex("[ً-ٟـ]"),"")
  .replace(Regex("[أإآ]"),"ا").replace('ى','ي')
 
+@Entity(primaryKeys=["project","sequence"])
+data class SpeechSlice(val project:Long,val sequence:Int,val startMs:Long,val endMs:Long,
+ val raw:String,val overlap:Boolean,val profile:String,val detected:String)
+
+internal const val speechSql="CREATE TABLE IF NOT EXISTS SpeechSlice (project INTEGER NOT NULL, sequence INTEGER NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, raw TEXT NOT NULL, overlap INTEGER NOT NULL, profile TEXT NOT NULL, detected TEXT NOT NULL, PRIMARY KEY(project,sequence))"
+
 @Dao
 abstract class Store {
+ @Query("SELECT * FROM SpeechSlice WHERE project=:id ORDER BY sequence") abstract fun slices(id:Long):List<SpeechSlice>
+ @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun checkpoint(slice:SpeechSlice)
+ @Query("DELETE FROM SpeechSlice WHERE project=:id") abstract fun clearSpeech(id:Long)
+ @Transaction open fun restartSpeech(p:Project){
+    clearSpeech(p.id)
+    writeBatch(timeline(p.id).map{it.copy(spoken=false)})
+    save(p)
+ }
+ @Transaction open fun replaceCaptions(id:Long,items:List<Slide>){
+    clearSpeech(id)
+    writeBatch(items)
+ }
  @Query("SELECT * FROM Project ORDER BY id DESC") abstract fun projects():Flow<List<Project>>
  @Query("SELECT * FROM Project WHERE id=:id") abstract fun project(id:Long):Project?
  @Insert(onConflict=OnConflictStrategy.REPLACE) abstract fun save(p:Project)
@@ -59,7 +77,7 @@ abstract class Store {
  @Query("DELETE FROM Words WHERE rowid IN (SELECT id FROM Slide WHERE project=:id)") abstract fun clearIndex(id:Long)
  @Query("DELETE FROM Slide WHERE project=:id") abstract fun clearSlides(id:Long)
  @Query("DELETE FROM Project WHERE id=:id") abstract fun remove(id:Long)
- @Transaction open fun clear(id:Long){ clearIndex(id); clearSlides(id) }
+ @Transaction open fun clear(id:Long){ clearSpeech(id); clearIndex(id); clearSlides(id) }
  @Transaction open fun write(s:Slide):Slide {
    val old=if(s.id>0)slide(s.id)else null
    val changed=old!=null && (old.text!=s.text || old.transcript!=s.transcript || old.repeatOf!=s.repeatOf)
@@ -85,7 +103,7 @@ abstract class Store {
  }
 }
 
-@Database(entities=[Project::class,Slide::class,Words::class],version=6,exportSchema=false)
+@Database(entities=[Project::class,Slide::class,Words::class,SpeechSlice::class],version=7,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun store():Store
  companion object {
@@ -122,6 +140,8 @@ abstract class Library:RoomDatabase(){
            db.execSQL("ALTER TABLE Slide ADD COLUMN draftLanguage TEXT NOT NULL DEFAULT ''")
            db.execSQL("ALTER TABLE Slide ADD COLUMN approved INTEGER NOT NULL DEFAULT 0")
         }
+       },object:androidx.room.migration.Migration(6,7){
+        override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL(speechSql)}
        }).build().also{instance=it}
   }).store()
  }

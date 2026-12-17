@@ -112,7 +112,7 @@ fun attachCaptions(c:Context,p:Project,db:Store,uri:Uri,offset:Long=0):Int{
  val cues=captions(raw)
  val items=alignCaptions(db.timeline(p.id),p.duration,
      if(p.screen)timedExcerpt(cues,offset,p.duration)else cues,db.buildTimes(p.id))
- db.writeBatch(items)
+ db.replaceCaptions(p.id,items)
  db.save(p.copy(state="Complete"))
  if(p.screen)c.recording(p).delete()
  return items.count{it.transcript.isNotEmpty()}

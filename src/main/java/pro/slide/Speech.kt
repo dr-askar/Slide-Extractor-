@@ -9,8 +9,9 @@ import java.io.*
 import java.nio.ByteOrder
 import kotlin.math.*
 
-class Voice(c:Context,lang:String):AutoCloseable {
- private val large=c.qualitySpeech()
+class Voice(c:Context,lang:String,large:Boolean=c.qualitySpeech()):AutoCloseable {
+ var detected=""
+    private set
  private val prefix=if(large)File(c.smallDir(),"small").absolutePath else "speech/base"
  private val asr=OfflineRecognizer(if(large)null else c.assets,OfflineRecognizerConfig(
    featConfig=FeatureConfig(sampleRate=16000,featureDim=80),
@@ -19,6 +20,7 @@ class Voice(c:Context,lang:String):AutoCloseable {
         decoder="$prefix-decoder.int8.onnx",language=if(lang=="auto")"" else lang,task="transcribe"),
      tokens="$prefix-tokens.txt",numThreads=2,modelType="whisper")))
  fun recognize(samples:FloatArray):String {
+   detected=""
    val window=speechWindow(samples)
    if(window.isEmpty())return ""
    val stream=asr.createStream()
@@ -26,7 +28,9 @@ class Voice(c:Context,lang:String):AutoCloseable {
       stream.acceptWaveform(compactSilence(window),16000)
       Metrics.model()
       asr.decode(stream)
-      return asr.getResult(stream).text.trim()
+      val result=asr.getResult(stream)
+      detected=result.lang.trim().removePrefix("<|").removeSuffix("|>")
+      return result.text.trim()
    }finally{stream.release()}
  }
  override fun close(){asr.release()}
@@ -132,12 +136,10 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
  var i=list.indexOfFirst{!it.spoken}
  if(i<0)return
  val starts=chapterStarts(list,db.buildTimes(p.id))
- val from=if(i==0)0L else (starts[i]-420).coerceAtLeast(0)
+ val from=if(i==0)0L else starts[i]
  val power=c.getSystemService(PowerManager::class.java)
  var total=0L
- var text=""
  var interrupted=false
- val boundary=SpeechBoundary()
  var checked=0L
  val battery=c.getSystemService(android.os.BatteryManager::class.java)
  fun allowed():Boolean{
@@ -151,39 +153,60 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
     }
     return !interrupted
  }
- val model=if(c.qualitySpeech())"Whisper Small" else "Whisper Base"
- progress("$model · "+(i+1)+" / "+list.size)
- Voice(c,p.voice).use{voice->
-    val chunks=PauseChunks {samples,overlap->
-        if(allowed()){
-          val part=voice.recognize(samples)
-          text=joinSpeech(text,part,overlap)
-        }
-    }
-    fun complete(){
-       chunks.finish()
-       if(!allowed())return
-       val s=list[i]
-       db.writeBatch(listOf(s.copy(transcript=text,summary=highlights(text,s.text),spoken=true))+
-          intervals[i].drop(1).map{it.copy(spoken=true)})
-       i++;text=""
-       if(i<list.size)progress("$model · "+(i+1)+" / "+list.size)
-    }
-    audioTrack(c,p,from,::allowed){at,samples->
-       // Wait for a sustained lull around the visual boundary. A single
-       // quiet AAC packet may just be a consonant. Never drop a packet.
-       boundary.observe(samples)
-       while(i<list.lastIndex && boundary.ready(at-starts[i+1]) && allowed()){
-          complete()
+ val large=c.qualitySpeech()
+ val model=if(large)"Whisper Small" else "Whisper Base"
+ val profile="$model/${p.voice}/$from/${p.offsetMs}/${p.speed}"
+ val cached=db.slices(p.id).takeIf{it.all{s->s.profile==profile}}.orEmpty()
+ val slices=mutableListOf<SpeechSlice>()
+ var language=p.voice
+ var voice:Voice?=null
+ var count=0
+ val scale=if(p.live && p.soundUri.isEmpty())p.speed.toDouble() else 1.0
+ val audio=AcousticTimeline(scale){start,end,samples,overlap->
+    if(allowed()){
+       val old=cached.getOrNull(count)
+       val slice=if(old!=null && old.startMs==start && old.endMs==end && old.overlap==overlap)old else{
+          val engine=voice?:Voice(c,language,large).also{voice=it}
+          val text=engine.recognize(samples)
+          SpeechSlice(p.id,count,start,end,text,overlap,profile,engine.detected).also{db.checkpoint(it)}
        }
+       slices.add(slice)
+       count++
+       if(language=="auto" && count in 3..5){
+          val vote=dominantSpeech(slices)
+          if(vote!=null){
+             voice?.close();voice=null
+             language=vote
+          }
+       }
+       progress("$model · $language · "+stamp(end)+" / "+stamp(p.duration))
+    }
+ }
+ progress("$model · "+stamp(from)+" / "+stamp(p.duration))
+ // Replay inexpensive decoding from a deterministic origin on resume. Reuse
+ // completed inference windows, including the exact overlap and language vote.
+ try{
+    audioTrack(c,p,from,::allowed){at,samples->
        total+=samples.size
-       if(!interrupted)chunks.add(samples)
+       if(!interrupted)audio.add(at,samples)
     }
     if(!allowed())return
     check(total>0){"No decoded audio"}
-    while(i<list.size && allowed())complete()
+    audio.finish()
+ }finally{voice?.close()}
+ if(!allowed())return
+ val aligned=alignSpeech(starts.drop(i),slices,language)
+ val changes=mutableListOf<Slide>()
+ for(j in i until list.size){
+    if(!allowed())return
+    val s=list[j]
+    if(s.spoken)continue
+    val text=aligned[j-i]
+    changes+=s.copy(transcript=text,summary=highlights(text,s.text),spoken=true)
+    changes+=intervals[j].drop(1).map{it.copy(spoken=true)}
  }
- if(!interrupted && p.live)c.recording(p).delete()
- if(!interrupted && db.timeline(p.id).none{it.transcript.isNotBlank()})
-   progress("No speech detected")
+ if(!allowed())return
+ db.writeBatch(changes)
+ if(p.live)c.recording(p).delete()
+ if(db.timeline(p.id).none{it.transcript.isNotBlank()})progress("No speech detected")
 }

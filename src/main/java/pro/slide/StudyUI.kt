@@ -35,7 +35,7 @@ val languages=listOf("ara" to "العربية","eng" to "English","deu" to "Deut
 @Composable fun SpokenLang(code:String,set:(String)->Unit){
   Setting(t("Transcribe & summarize locally","تفريغ الصوت وتلخيصه على الجهاز"),code!="off"){set(if(it)"auto" else "off")}
   if(code=="off")return
-  Text(t("Spoken language · uses additional time and battery","لغة المحاضر · تتطلب وقتاً وشحناً إضافيين"),style=MaterialTheme.typography.bodySmall)
+  Text(t("Choose the main spoken language. Auto may lock after 3–5 windows.","اختر لغة الشرح الأساسية حتى مع المصطلحات الإنكليزية. التلقائي يحاول تثبيت اللغة بعد ٣ إلى ٥ مقاطع."),style=MaterialTheme.typography.bodySmall)
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
      (listOf("auto" to t("Auto","تلقائي"))+languages.mapIndexed{i,p->listOf("ar","en","de","fr","es","tr")[i] to p.second}).forEach{(k,v)->
        FilterChip(code==k,{set(k)},{Text(v)})

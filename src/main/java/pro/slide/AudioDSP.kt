@@ -44,7 +44,7 @@ class VoiceResampler(private val rate:Int) {
 
 // A long utterance is split at a quiet 180 ms interval. If the speaker never
 // pauses, carry 1.1 s across the boundary and remove duplicated words below.
-class PauseChunks(private val emit:(FloatArray,Boolean)->Unit) {
+class PauseChunks(private val advance:(Int)->Unit={},private val emit:(FloatArray,Boolean)->Unit) {
  private val block=320
  private val audio=FloatArray(16000*25)
  private var size=0
@@ -77,6 +77,7 @@ class PauseChunks(private val emit:(FloatArray,Boolean)->Unit) {
     val end=if(hard)size else cut
     send(end)
     val next=end-if(hard)17600 else 0
+    advance(next)
     audio.copyInto(audio,0,next,size);size-=next
     overlap=hard
  }

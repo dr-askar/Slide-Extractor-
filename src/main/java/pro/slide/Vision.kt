@@ -44,7 +44,8 @@ fun compare(a:IntArray,b:IntArray,r:Region=Region()):Diff {
  return Diff(count.toDouble()/max(total,1),distance/max(total,1),plus,minus,peak)
 }
 
-class Layout {
+class Layout(private val webinar:Boolean=false) {
+ private var side:Region?=null
  private val motion=DoubleArray(64)
  // A brief pause in the speaker's motion should not reveal a different
  // portrait to the gate. Reset immediately on a large layout switch.
@@ -57,6 +58,12 @@ class Layout {
    val prev=last
    last=frame
    if(prev==null) return bounds
+   if(webinar){
+     val held=side
+     if(held!=null && detached(frame)==held)return held
+     side=sideMotion(prev,frame)
+     side?.let{return it}
+   }
    val diff=IntArray(64)
    var moved=0
    for(i in frame.indices) if(abs(frame[i]-prev[i])>26){

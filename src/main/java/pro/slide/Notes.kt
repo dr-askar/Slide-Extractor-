@@ -11,7 +11,7 @@ fun Slide.sourceId():String {
     digest.update(0.toByte())
     return digest.digest(transcript.toByteArray()).hex()
 }
-fun Slide.currentDraft()=draft.takeIf{it.isNotBlank() && sourceKey==sourceId()}.orEmpty()
+fun Slide.currentDraft()=draft.takeIf{it.isNotBlank() && (approved || !promptEcho(it)) && sourceKey==sourceId()}.orEmpty()
 fun Slide.approvedNote()=if(approved)currentDraft()else ""
 fun Slide.canWrite()=text.count{it.isLetter()}>3 || transcript.count{it.isLetter()}>3
 
@@ -76,7 +76,13 @@ fun writeNotes(c:Context,p:Project,db:Store,one:Long,language:String,keep:()->Bo
              p.voice in listOf("en","de") -> p.voice
              else -> language
           }
-          val result=writer.write(source.readableText(),source.transcript,lang)?:break
+          val slideText=source.readableText()
+          val speech=source.transcript
+          val result=when{
+             speech.isBlank()->if(slideText.isNotBlank())sourcePair(slideText,"",lang) else continue
+             speech.contains("⚠") || suspicious(speech,p.voice)->sourcePair(slideText,speech,lang)
+             else->writer.write(slideText,speech,lang)?:break
+          }.let{if(promptEcho(it))sourcePair(slideText,speech,lang) else it}
           if(!allowed())break
           db.write(raw.copy(draft=result,sourceKey=source.sourceId(),draftLanguage=lang,approved=false))
        }

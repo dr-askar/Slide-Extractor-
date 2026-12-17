@@ -235,6 +235,7 @@ private fun Home(language:()->Unit){
  var pendingPrint by remember{mutableStateOf<Format?>(null)}
  var crop by remember{mutableStateOf(false)}
  val prefs=remember{c.getSharedPreferences("processing",0)}
+ var webinar by remember(p.id){mutableStateOf(prefs.getBoolean("webinar_"+p.id,false))}
  var quick by remember(p.id){mutableStateOf(prefs.getBoolean(fastKey(p.id),false))}
  var askReset by remember{mutableStateOf(false)}
  val selected=slides.find{it.id==detail}
@@ -319,6 +320,11 @@ private fun Home(language:()->Unit){
        if(quick)Text(t("Short slides or small text may be missed. Speech quality is unchanged.",
           "قد تفوت شرائح قصيرة أو نصوص صغيرة. تبقى جودة التفريغ كما هي."),style=MaterialTheme.typography.bodySmall)
        Setting(t("Detect slide area & webcam","اكتشاف حدود الشريحة والكاميرا"),p.auto){update(p.copy(auto=it))}
+       if(p.auto && p.crop.isEmpty())Setting(t("Webinar · ignore detached side camera","ويبينار · تجاهل الكاميرا الجانبية المنفصلة"),webinar){
+          webinar=it;prefs.edit().putBoolean("webinar_"+p.id,it).apply()
+       }
+       if(webinar && p.auto && p.crop.isEmpty())Text(t("Use only for a separate webcam on a plain background. Avoid paired clinical images.",
+          "للكاميرا المنفصلة على خلفية موحّدة فقط. أوقفه عند مقارنة صور طبية متجاورة."),style=MaterialTheme.typography.bodySmall)
        Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
        Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
        if(p.ocr){

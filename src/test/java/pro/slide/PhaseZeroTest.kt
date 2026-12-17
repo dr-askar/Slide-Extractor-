@@ -4,9 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhaseZeroTest {
- @org.junit.Before fun optIn(){org.junit.Assume.assumeTrue(System.getenv("SLIDE_RED")=="1")}
  private fun groups(width:Int,moving:Boolean):Int{
-    val layout=Layout()
+    val layout=Layout(webinar=true)
     val gate=Gate()
     var count=0
     repeat(1200){frame->

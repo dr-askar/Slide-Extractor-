@@ -46,6 +46,7 @@ internal fun repairLine(line:String,reference:String):String{
 internal fun Slide.exportDraft():String{
  val value=currentDraft()
  if(approved || value.isBlank())return value
+ if(promptEcho(value))return ""
  if(protectSources(readableText(),transcript) || uncertainPair(readableText(),transcript))return sourcePair(readableText(),transcript,draftLanguage)
  return value
 }

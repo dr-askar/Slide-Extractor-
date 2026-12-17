@@ -9,7 +9,14 @@ private val critical=Regex("""[+−<>≥≤±%=/–-]|\p{N}+(?:[.,٫]\p{N}+)*|\b
 internal fun protectedTerms(s:String)=critical.findAll(normalize(s)).map{it.value}.toList()
 
 fun repeated(a:IntArray,b:IntArray,first:String,second:String):Boolean{
- if(protectedTerms(first)!=protectedTerms(second) || cues(first)!=cues(second))return false
+ if(cues(first)!=cues(second))return false
+ if(protectedTerms(first)!=protectedTerms(second)){
+    // Only standalone separators between identical non-numeric words.
+    if(first.any(Char::isDigit) || second.any(Char::isDigit) || !a.contentEquals(b))return false
+    fun words(value:String)=value.split(' ').filter{it.isNotBlank() && it!="-"}
+    if(words(first)!=words(second) || words(first).size<2 ||
+       listOf(first,second).any{it.trim().startsWith("-") || it.trim().endsWith("-")})return false
+ }
  val t1=tokens(normalize(first));val t2=tokens(normalize(second))
  val sameText=t1==t2 && t1.isNotEmpty()
  // Find a small global translation on a decimated grid before measuring
