@@ -183,6 +183,7 @@ fun rendered(s:Slide):Bitmap=warp(requireNotNull(BitmapFactory.decodeFile(s.path
 
 class Processor:Service(){
  companion object {
+    val probeLabel=MutableStateFlow("")
     val exporting=MutableStateFlow(false)
     val exportLabel=MutableStateFlow("")
     val running=MutableStateFlow<Long?>(null)
@@ -240,6 +241,18 @@ class Processor:Service(){
         lock.acquire(15*60_000L)
         val db=Library.of(this@Processor)
         val p=db.project(id)?:return@launch
+        if(i?.action=="probe"){
+           try{
+              trySpeech(p){label->
+                 probeLabel.value=label
+                 nm.notify(23,notification(label))
+              }
+              if(!pause)withContext(Dispatchers.Main){message("Open Performance · افتح الأداء")}
+           }catch(e:Exception){
+              withContext(Dispatchers.Main){message(e.message?:"Test failed · تعذّر الاختبار")}
+           }finally{probeLabel.value=""}
+           return@launch
+        }
         fun stage(name:String,block:()->Unit)=Metrics.stage(this@Processor,id,name,{pause},block)
         try{
            if(i?.action=="export"){

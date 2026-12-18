@@ -101,7 +101,8 @@ internal object Metrics {
  }
 }
 
-@Composable internal fun Diagnostics(id:Long){
+@Composable internal fun Diagnostics(p:Project){
+ val id=p.id
  val c=LocalContext.current
  val scope=rememberCoroutineScope()
  var show by remember(id){mutableStateOf(false)}
@@ -120,17 +121,36 @@ internal object Metrics {
  TextButton({show=true}){Text(t("Performance","الأداء"))}
  if(show){
     var last by remember{mutableStateOf<String?>(null)}
+    var probe by remember{mutableStateOf<List<String>?>(null)}
     var speech by remember{mutableStateOf<List<String>?>(null)}
     LaunchedEffect(id){
        val rows=withContext(Dispatchers.IO){runCatching{c.metricsFile(id).readLines().drop(1)}.getOrDefault(emptyList())}
        last=rows.lastOrNull()
+       probe=rows.lastOrNull{it.startsWith("probe-")}?.split(",")
        speech=rows.lastOrNull{it.startsWith("speech-") && it.split(",").getOrNull(14) in listOf("1","2")}?.split(",")
     }
     AlertDialog(onDismissRequest={show=false},title={Text(t("Stage timings","زمن المعالجة"))},
       text={
         Column(Modifier.verticalScroll(rememberScrollState())){
+        if((!p.live && !p.photos) || p.soundUri.isNotBlank()){
+           Text(t("Stay here until prompted, then open another app within 60 seconds. Keep the screen on until the notification disappears. The same audio is tested twice after warm-up. Your notes stay unchanged.",
+              "ابقَ هنا حتى تظهر رسالة التبديل، ثم افتح تطبيقاً آخر خلال دقيقة. اترك الشاشة شغالة حتى يختفي الإشعار. نختبر نفس الصوت مرتين بعد الإحماء دون تعديل ملاحظاتك."))
+           Button(onClick={
+              show=false
+              c.startForegroundService(android.content.Intent(c,Processor::class.java).setAction("probe").putExtra("id",id))
+           }){Text(t("Test background speed","اختبار سرعة الخلفية"))}
+        }
+        probe?.let{data->
+           val ratio=probeRatio(data)
+           Text(t("Latest test","آخر اختبار")+" · "+data[0])
+           if(ratio==null)Text(t("Incomplete comparison. Retry and switch only when prompted.","المقارنة غير مكتملة. أعد الاختبار وبدّل عند الطلب فقط."))
+           else Text(t("Seconds per minute · in app / background","ثوانٍ لكل دقيقة · داخل التطبيق / الخلفية")+
+              "\n"+secondsPerMinute(data,15)+" / "+secondsPerMinute(data,17)+"\n"+
+              t("Background time ÷ in-app time","زمن الخلفية ÷ زمن الواجهة")+" = "+java.lang.String.format(java.util.Locale.US,"%.2f",ratio)+"×")
+           HorizontalDivider()
+        }
         val row=last?.split(",")
-        if(row==null || row.size<14)Text(t("Run processing first.","شغّل المعالجة أولاً."))
+        if(row==null || row.size<14)Text(t("No measurements yet.","لا قياسات بعد."))
         else Text(t("Last stage","آخر مرحلة")+" · "+row[0]+"\n"+row[2]+" ms · OCR "+row[6]+" × · "+row[12]+" ms\n"+
            t("Model calls","استدعاءات النموذج")+" · "+row[5]+"\n\n"+
            t("CSV includes device model and timings for this project. No lecture content.",

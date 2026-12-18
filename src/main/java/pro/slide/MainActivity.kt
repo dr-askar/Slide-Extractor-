@@ -301,12 +301,13 @@ private fun Home(language:()->Unit){
  BackHandler(busy.isNotEmpty() || selected!=null){if(busy.isEmpty())detail=-1}
  Column(Modifier.padding(horizontal=14.dp)){
    if(selected==null || running || busy.isNotEmpty()){
-   val taskLabel=if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
+   val probe=Processor.probeLabel.collectAsState().value
+   val taskLabel=if(running && probe.isNotBlank())t("Speed test","اختبار السرعة") else if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
    Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
-   if(active==null && busy.isEmpty())Diagnostics(p.id)
+   if(active==null && busy.isEmpty())Diagnostics(p)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
-     if(!p.live || p.duration>0)Text(t("Processing continues in the background","تستمر المعالجة في الخلفية"),style=MaterialTheme.typography.bodySmall)
+     if(probe.isNotEmpty())Text(probe,color=sea,style=MaterialTheme.typography.titleMedium) else if(!p.live || p.duration>0)Text(t("Processing continues in the background","تستمر المعالجة في الخلفية"),style=MaterialTheme.typography.bodySmall)
      else Text(t("Keep shared content visible and the screen unlocked","أبقِ المحتوى المشترك ظاهراً والشاشة مفتوحة"),style=MaterialTheme.typography.bodySmall)
      Button({Processor.pause=true}){Text(if(Processor.exporting.collectAsState().value)t("Cancel export","إلغاء التصدير") else if(p.live && p.duration==0L)t("Stop sharing","إيقاف المشاركة") else t("Pause","إيقاف مؤقت"))}
    }else if(busy.isNotEmpty()){

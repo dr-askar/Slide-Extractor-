@@ -211,3 +211,52 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
  if(p.live)c.recording(p).delete()
  if(db.timeline(p.id).none{it.transcript.isNotBlank()})progress("No speech detected")
 }
+
+// No Room writes or transcript checkpoint changes. Warm up before timing.
+internal fun Context.trySpeech(p:Project,progress:(String)->Unit){
+    val power=getSystemService(PowerManager::class.java)
+    val battery=getSystemService(android.os.BatteryManager::class.java)
+    var nextCheck=0L
+    fun safe():Boolean{
+        if(Processor.pause)return false
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(now>=nextCheck){
+            nextCheck=now+1000
+            check(power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE &&
+                (battery.isCharging || battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) !in 1..12)){
+                "Heat or battery · حرارة أو بطارية منخفضة"
+            }
+        }
+        return true
+    }
+    val clip=ProbeSample()
+    progress("Stay here · ابقَ هنا 1/3")
+    audioTrack(this,p,0,{clip.needsInput() && safe()}){_,samples->clip.feed(samples)}
+    if(!safe())return
+    val sample=checkNotNull(clip.finish()){"No usable audio · لا يوجد صوت كافٍ"}
+    val lang=p.voice.takeUnless{it=="off"}?:"auto"
+    val large=qualitySpeech()
+    val name="probe-"+(if(large)"small" else "base")+"-"+lang
+    Voice(this,lang,large).use{engine->
+        engine.recognize(sample)
+        if(!safe())return
+        Metrics.stage(this,p.id,name,{Processor.pause}){
+            check(SpeechTiming.resumed && power.isInteractive){"Stay here · ابقَ هنا"}
+            progress("Stay here · ابقَ هنا 2/3")
+            engine.recognize(sample)
+            if(!safe())return@stage
+            progress("Open another app now · افتح تطبيقاً آخر الآن")
+            val deadline=android.os.SystemClock.elapsedRealtime()+60000
+            while(SpeechTiming.resumed || !power.isInteractive){
+                if(!safe())return@stage
+                check(android.os.SystemClock.elapsedRealtime()<deadline){"Timeout · انتهت المهلة"}
+                Thread.sleep(250)
+            }
+            Thread.sleep(1200)
+            if(!safe())return@stage
+            check(!SpeechTiming.resumed && power.isInteractive){"Retry · أعد المحاولة"}
+            progress("Background test · اختبار الخلفية 3/3")
+            engine.recognize(sample)
+        }
+    }
+}
