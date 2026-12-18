@@ -279,6 +279,10 @@ class Processor:Service(){
               }finally{exportLabel.value=""}
               return@launch
            }
+           if(i?.action=="batch"){
+              batch(p,db,i){nm.notify(23,notification(it))}
+              return@launch
+           }
            if(i?.action=="rewrite"){
               stage("notes-"+(activeWriter()?.name?:"none")){ writeNotes(this@Processor,p,db,i.getLongExtra("slide",0L),
                  i.getStringExtra("lang")?:"source",{!pause}){nm.notify(23,notification(it))} }
@@ -321,6 +325,11 @@ class Processor:Service(){
                 label=="No speech detected"->label
                 else->"Complete"
               }))
+           }
+           if(i?.action=="extractBatch" && !pause){
+              val complete=db.project(id)?:return@launch
+              if(complete.pos>=complete.duration && complete.state in setOf("Complete","No speech detected"))
+                  batch(complete,db,i){nm.notify(23,notification(it))}
            }
         } catch(e:Exception){
            db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}

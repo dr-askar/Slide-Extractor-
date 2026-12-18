@@ -1,5 +1,8 @@
-# SlideExtract Study 0.6.0-p5
+# SlideExtract Study 0.6.0-p6
 
+[Lecture-wide rewriting and accounts](docs/ACCOUNTS.md)
+
+من النماذج اختر الإنترنت والحسابات. عند بدء مشروع اختر استخراج وصياغة، أو من مشروع قائم اختر صياغة المحاضرة.
 [Optional study assistant and privacy](docs/ASSISTANT.md) · [Background tests](docs/BACKGROUND.md)
 
 للمساعدة عبر الإنترنت اختر نسخة Assisted، ثم افتح شريحة واختر مساعد الدراسة. راجع النص قبل كل إرسال. تبقى نسخة Offline دون صلاحية إنترنت.

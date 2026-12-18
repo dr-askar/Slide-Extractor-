@@ -338,8 +338,9 @@ private fun Home(language:()->Unit){
        SpokenLang(p.voice){update(p.copy(voice=it))}
        if(p.voice!="off")Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
        if(!p.audioOnly)OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
+       if(BuildConfig.ASSISTED && active==null)BatchButton(p,true){setup=false}
        Button({start()},Modifier.fillMaxWidth(),enabled=active==null){
-          Text(if(!p.audioOnly)t("Extract slides","استخراج الشرائح")
+          Text(if(!p.audioOnly)t("Extract without rewriting","استخراج دون إعادة صياغة")
              else if(p.voice=="off")t("Prepare for captions","تحضير لاستيراد النص الموقّت")else t("Transcribe","تفريغ الصوت"))
        }
        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
@@ -372,6 +373,7 @@ private fun Home(language:()->Unit){
            }){f->if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)}
            val remain=remember(slides){slides.count{!it.hidden && it.canWrite() &&
               (it.draft.isEmpty() || it.withRepeats(slides).currentDraft().isEmpty())}}
+           if(BuildConfig.ASSISTED)BatchButton(p,false){ }
            if(remain>0)RewriteButton(p)
            else if(slides.any{it.draft.isNotBlank()})Text(
              t("Open a slide to review","افتح شريحة للمراجعة"),Modifier.align(Alignment.CenterVertically),color=sea)

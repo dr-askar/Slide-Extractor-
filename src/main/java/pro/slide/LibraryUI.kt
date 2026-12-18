@@ -63,9 +63,10 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
       }
       Text(t("Models","النماذج"))
    }
-   if(open)AlertDialog(onDismissRequest={open=false},title={Text(t("Offline models","النماذج المحلية"))},
+   if(open)AlertDialog(onDismissRequest={open=false},title={Text(t("Models and accounts","النماذج والحسابات"))},
       text={
          Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            if(BuildConfig.ASSISTED)AccountSettings(enabled)
             Text(t("Speech recognition","تفريغ الصوت"),fontWeight=FontWeight.Bold)
             Text(t("Base is included. Import Small for more detail on supported devices.",
                    "نموذج Base مدمج. استورد Small لدقة أعلى على الأجهزة المناسبة."),color=muted)

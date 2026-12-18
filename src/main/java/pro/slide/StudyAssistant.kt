@@ -20,7 +20,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.*
 import java.io.File
 
-@Composable private fun Options(title:String,options:List<String>,selected:Int,choose:(Int)->Unit){
+@Composable internal fun Options(title:String,options:List<String>,selected:Int,choose:(Int)->Unit){
     var open by remember{mutableStateOf(false)}
     Box {
         OutlinedButton({open=true},Modifier.fillMaxWidth()){

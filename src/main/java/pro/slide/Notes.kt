@@ -39,7 +39,7 @@ fun writeNotes(c:Context,p:Project,db:Store,one:Long,language:String,keep:()->Bo
     val model=checkNotNull(c.activeWriter()){"Install the local AI model first"}
     val all=db.timeline(p.id)
     val pending=all.filter{!it.hidden && (one<=0 || it.id==one)}.map{it to it.withRepeats(all)}
-       .filter{(_,s)->s.canWrite() && (one>0 || s.currentDraft().isEmpty())}
+       .filter{(_,s)->s.canWrite() && (one>0 || (!s.approved && s.currentDraft().isEmpty()))}
     if(pending.isEmpty()){
        db.save(p.copy(state="AI · No pending drafts"))
        return

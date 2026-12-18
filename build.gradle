@@ -19,8 +19,8 @@ android {
    }
    minSdk 29
    targetSdk 35
-   versionCode 15
-   versionName '0.6.0-p5'
+   versionCode 16
+   versionName '0.6.0-p6'
    buildConfigField "boolean", "ASSISTED", project.hasProperty("assisted").toString()
    manifestPlaceholders = [appLabel: "SlideExtract $versionName"]
    ndk { if (project.hasProperty("phone")) abiFilters "arm64-v8a"

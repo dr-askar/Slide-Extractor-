@@ -1,0 +1,196 @@
+package pro.slide
+
+import android.content.*
+import android.net.Uri
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.*
+import kotlinx.coroutines.*
+
+@Composable private fun Usage(){
+    val c=LocalContext.current
+    TextButton({runCatching{c.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage")))}}){
+        Text(t("Manage usage ↗","إدارة استخدام ChatGPT ↗"))
+    }
+}
+@Composable internal fun AccountSettings(enabled:Boolean=true,changed:()->Unit={}){
+    var open by remember{mutableStateOf(false)}
+    FilledTonalButton({open=true},enabled=enabled,modifier=Modifier.fillMaxWidth()){
+        Text(t("Online · accounts and API keys","الإنترنت · الحسابات ومفاتيح API"))
+    }
+    if(!open)return
+    val c=LocalContext.current
+    val ar=LocalArabic.current
+    val scope=rememberCoroutineScope()
+    var name by remember{mutableStateOf("")}
+    var key by remember{mutableStateOf("")}
+    var index by remember{mutableIntStateOf(0)}
+    var error by remember{mutableStateOf("")}
+    var work by remember{mutableStateOf<Job?>(null)}
+    var items by remember{mutableStateOf(emptyList<Credential>())}
+    var remove by remember{mutableStateOf<Credential?>(null)}
+    var welcome by remember{mutableStateOf(false)}
+    val prefs=remember{c.getSharedPreferences("plan-host",0)}
+    LaunchedEffect(Unit){items=withContext(Dispatchers.IO){runCatching{Vault.list(c)}.getOrDefault(emptyList())}}
+    fun run(action:suspend ()->Boolean){
+        error=""
+        work=scope.launch{
+            try{
+                val ok=withContext(Dispatchers.IO){action()}
+                items=withContext(Dispatchers.IO){Vault.list(c)}
+                if(!ok)error=if(ar)"حُذف محلياً. راجع إلغاء الوصول عند المزوّد." else "Removed locally. Check revocation with provider."
+                name="";key="";changed()
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){error=if(ar)"تعذّر الربط أو الحفظ. تحقق من الاتصال وأهلية الحساب." else "Could not connect or save. Check eligibility and connection."}
+            finally{work=null}
+        }
+    }
+    fun login(chat:Boolean){
+        val label=name.trim().ifEmpty{if(chat)"ChatGPT" else "OpenRouter ${items.size+1}"}
+        run{
+            val item=connectAccount(c,chat,label)
+            currentCoroutineContext().ensureActive()
+            Vault.save(c,item)
+            if(chat && !prefs.getBoolean("welcome",false))withContext(Dispatchers.Main){welcome=true}
+            true
+        }
+    }
+    AlertDialog(properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+      onDismissRequest={work?.cancel();open=false},title={Text(t("Accounts & keys","الحسابات والمفاتيح"))},
+      text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+        if(work!=null){LinearProgressIndicator();Text(t("Waiting for sign-in or secure storage…","بانتظار تسجيل الدخول أو الحفظ الآمن…"))}
+        else{
+            items.forEach{item->
+                Row{
+                    Text(item.kind+" · "+item.name,Modifier.weight(1f))
+                    TextButton({remove=item}){Text(t("Remove","حذف"))}
+                }
+            }
+            OutlinedTextField(name,{name=it.take(40)},singleLine=true,label={Text(t("Account or key label","اسم الحساب أو المفتاح"))})
+            Button({login(true)},Modifier.fillMaxWidth()){Text(t("Continue with ChatGPT","المتابعة باستخدام ChatGPT"))}
+            Text(t("Eligible plans or credits. This opens the browser and requests AI access.","للاشتراكات المؤهّلة أو الرصيد. سيُفتح المتصفح لطلب إذن استخدام النموذج."))
+            Usage()
+            OutlinedButton({login(false)},Modifier.fillMaxWidth()){Text(t("Connect OpenRouter","ربط OpenRouter"))}
+            Text(t("Creates an API key on your OpenRouter account. Revoke it there if needed.","ينشئ مفتاحاً على حساب OpenRouter. ألغِه من حسابك عند الحاجة."))
+            HorizontalDivider()
+            Options(t("Manual API key","مفتاح API يدوي"),Provider.entries.map{it.label},index){index=it;key=""}
+            OutlinedTextField(key,{key=it.trim()},singleLine=true,label={Text("API key")},
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
+            Text(t("Keys are encrypted on this device. Choose one per job. No automatic switching.","تُشفّر المفاتيح على الجهاز. اختر واحداً لكل مهمة، دون تبديل تلقائي."))
+            Button({val item=Credential(newId(),name.trim(),Provider.entries[index].name,key)
+                run{Vault.save(c,item);true}},enabled=name.isNotBlank() && key.length in 8..4096 && key.all{it.code in 33..126} && !name.contains(key) &&
+                    items.none{it.kind==Provider.entries[index].name && it.name==name.trim()}){
+                Text(t("Save new key","حفظ مفتاح جديد"))
+            }
+        }
+      }},
+      confirmButton={TextButton({work?.cancel();open=false}){Text(t("Close","إغلاق"))}})
+    remove?.let{item->AlertDialog(onDismissRequest={remove=null},title={Text(item.name)},
+        text={Text(if(item.plan)t("Sign out of ChatGPT here?","تسجيل الخروج من ChatGPT هنا؟") else t("Remove locally? This does not revoke the provider key.","حذف محلي؟ يبقى المفتاح فعّالاً عند المزوّد."))},
+        confirmButton={Button({remove=null;run{removeKey(c,item)}}){Text(t("Remove","حذف"))}},
+        dismissButton={TextButton({remove=null}){Text(t("Cancel","إلغاء"))}})}
+    if(welcome)AlertDialog(onDismissRequest={welcome=false;prefs.edit().putBoolean("welcome",true).apply()},
+        title={Text("ChatGPT")},text={Text(t("Eligible requests use your plan or credits. Manage usage in ChatGPT settings.","الطلبات المؤهلة تستهلك من اشتراكك أو رصيدك. راجع الاستخدام في إعدادات ChatGPT."))},
+        confirmButton={TextButton({welcome=false;prefs.edit().putBoolean("welcome",true).apply()}){Text(t("OK","حسناً"))}})
+}
+
+@Composable internal fun BatchButton(project:Project,before:Boolean,started:()->Unit){
+    var open by remember{mutableStateOf(false)}
+    val label=if(before)t("Extract + rewrite · entire lecture","استخراج وصياغة · المحاضرة كاملة")
+        else t("Rewrite lecture · local / online","صياغة المحاضرة · محلي / إنترنت")
+    Button({open=true},modifier=if(before)Modifier.fillMaxWidth() else Modifier){Text(label)}
+    if(!open)return
+    val c=LocalContext.current
+    val ar=LocalArabic.current
+    var reload by remember{mutableIntStateOf(0)}
+    var keys by remember{mutableStateOf(emptyList<Credential>())}
+    var selected by remember{mutableStateOf("")}
+    var mode by remember{mutableIntStateOf(0)}
+    var language by remember{mutableIntStateOf(0)}
+    var model by remember{mutableStateOf("")}
+    var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
+    var failure by remember{mutableStateOf(false)}
+    var consent by remember{mutableStateOf(false)}
+    var loading by remember{mutableStateOf(false)}
+    val local=remember{c.activeWriter()}
+    LaunchedEffect(reload){
+        keys=withContext(Dispatchers.IO){runCatching{Vault.list(c)}.getOrDefault(emptyList())}
+        selected=keys.firstOrNull{it.id==selected}?.id?:keys.firstOrNull()?.id.orEmpty()
+    }
+    val account=keys.find{it.id==selected}
+    val online=mode>0
+    LaunchedEffect(selected,online,reload){
+        models=emptyList();model="";failure=false;loading=false
+        if(online && account!=null){
+            if(account.plan){
+                loading=true
+                try{
+                    models=withContext(Dispatchers.IO){catalog(c,account.id)}
+                    model=models.first().first
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){failure=true}
+                finally{loading=false}
+            }else model=Provider.valueOf(account.kind).defaultModel
+        }
+    }
+    val modes=listOf(t("Local Qwen","محلي Qwen"),t("Online","عبر الإنترنت"),t("Hybrid","هجين"))
+    val langs=listOf(t("Source","الأصلية"),"العربية","English","Deutsch")
+    val valid=(mode==1 || local!=null) && (!online || (account!=null && !loading && !failure &&
+        model.matches(Regex("[A-Za-z0-9._:/-]{1,120}")) && (!account.plan || models.any{it.first==model})))
+    val scroll=rememberScrollState()
+    LaunchedEffect(consent){scroll.scrollTo(0)}
+    AlertDialog(onDismissRequest={open=false},title={Text(if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
+       text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)){
+         if(!consent){
+            Options(t("Mode","الوضع"),modes,mode){mode=it}
+            Options(t("Language","اللغة"),langs,language){language=it}
+            if(online){
+                AccountSettings{reload++}
+                if(account!=null){
+                    Options(t("Account","الحساب"),keys.map{it.kind+" · "+it.name},keys.indexOf(account)){selected=keys[it].id}
+                    if(account.plan){
+                        Text(t("Using ChatGPT plan","باستخدام اشتراك ChatGPT"))
+                        Usage()
+                        if(loading)LinearProgressIndicator()
+                        if(failure)TextButton({reload++}){Text(t("Model list unavailable · retry","تعذّر تحميل النماذج · إعادة المحاولة"))}
+                        if(models.isNotEmpty())Options(t("Model","النموذج"),models.map{it.second},models.indexOfFirst{it.first==model}.coerceAtLeast(0)){model=models[it].first}
+                    }else OutlinedTextField(model,{model=it.trim()},singleLine=true,label={Text(t("Model ID","معرّف النموذج"))})
+                }
+            }
+         }else{
+            Text(project.title)
+            Text(modes[mode]+" · "+langs[language])
+            if(online)Text(account?.kind+" · "+account?.name+"\n"+model)
+         }
+         if(mode!=1)Text(local?.label?:t("Install Qwen from Models first.","ثبّت Qwen أولاً من النماذج."))
+         if(mode==2)Text(t("Online for low OCR confidence, warnings or conflicting sources. Other slides use local Qwen.","الإنترنت للقراءة الضعيفة أو التحذيرات أو تعارض النصوص. البقية محلياً عبر Qwen."))
+         Text(t("Skips current drafts and approved slides. Pause between requests. Run again to continue missing drafts.",
+            "يتجاوز المسودات الحالية والشرائح المعتمدة. التوقف بين الطلبات. أعد التشغيل لاستكمال الناقص."))
+         if(online){
+            Text(t("One consent covers all eligible slides, including new ones extracted in this run. OCR and speech text including repeat visits go to the selected provider. Long slides may require several requests. No video, audio or images.",
+               "موافقة واحدة لكل الشرائح المؤهّلة، بما فيها المستخرجة في هذه الجولة. يُرسل نص الشريحة والتفريغ بما فيه تكرار الشرح للمزوّد المحدّد. قد تحتاج الشريحة الطويلة عدة طلبات. لا تُرسل ملفات الصوت أو الفيديو أو الصور."))
+            Text(t("Only send authorised content. The provider may retain it. Plan usage or charges apply. OpenRouter routes text to other model providers.",
+               "أرسل فقط ما يحق لك مشاركته. قد يحتفظ المزوّد بالنص. تُستهلك حصّة أو رصيد وقد تُحتسب رسوم. يمرّر OpenRouter النص لمزوّدين آخرين."))
+         }
+       }},
+       confirmButton={Button(onClick={
+           if(!consent)consent=true
+           else{
+              val intent=Intent(c,Processor::class.java).setAction(if(before)"extractBatch" else "batch")
+                .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid")[mode])
+                .putExtra("lang",listOf("source","ar","en","de")[language])
+              if(online)intent.putExtra("account",selected).putExtra("model",model)
+              try{c.startForegroundService(intent);open=false;started()}
+              catch(e:Exception){c.message(if(ar)"تعذّر بدء المهمة" else "Could not start")}
+           }
+       },enabled=valid){Text(if(!consent)t("Review","مراجعة")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
+       dismissButton={TextButton({if(consent)consent=false else open=false}){Text(t("Back","رجوع"))}})
+}
