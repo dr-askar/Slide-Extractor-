@@ -59,20 +59,24 @@ internal fun groupAnswers(items:List<NoteInput>,reply:String):List<String>? {
 }
 
 // The gateway handles plan authentication and cancellation at every call.
-// Switch to singles for the rest of the run if the model cannot return records.
+// An isolated malformed response falls back only for that group.
 // Never replay a transport failure, interruption, or usage limit.
-internal class SmartWriter(private val request:(text:String,multiple:Boolean)->String) {
-    var singles=false
-        private set
+internal class SmartWriter(private val groupResult:(Int)->Unit={},private val request:(text:String,multiple:Boolean)->String) {
+    private var consecutive=0
+    private var failures=0
+    val singles get()=consecutive>=2 || failures>=3
     fun write(group:List<NoteInput>,save:(NoteInput,String)->Unit) {
         if(!singles && group.size>1){
             val reply=request(groupPrompt(group),true)
             val answers=groupAnswers(group,reply)
+            groupResult(answers?.size?:0)
             if(answers!=null){
+                consecutive=0
                 group.zip(answers).forEach{(item,body)->save(item,body)}
                 return
             }
-            singles=true
+            consecutive++
+            failures++
         }
         for(item in group){
             val parts=batchParts(item.input).map{

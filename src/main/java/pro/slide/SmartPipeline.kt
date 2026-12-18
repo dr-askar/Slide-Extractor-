@@ -58,12 +58,12 @@ internal fun Context.smartNotes(p:Project,db:Store,job:Intent,context:CoroutineC
     var done=0
     var skipped=0
     var total=0
-    val writer=SmartWriter { text,multiple->
+    val writer=SmartWriter(Metrics::groupResult) { text,multiple->
         checkRun()
         val key=currentKey(this,keyId)
         require(key.plan)
         checkRun()
-        Metrics.model()
+        Metrics.smartRequest(multiple)
         val start=SystemClock.elapsedRealtime()
         try{planAnswer(key,model,language,text,multiple)}
         finally{Metrics.requestTime(SystemClock.elapsedRealtime()-start)}
@@ -88,6 +88,7 @@ internal fun Context.smartNotes(p:Project,db:Store,job:Intent,context:CoroutineC
     }
     try{
         Metrics.stage(this,p.id,if(feed==null)"rewrite-smart" else "pipeline-smart",{!active()}){
+            Metrics.smartSettings(grouped,lang,p.duration)
             if(feed!=null)process(feed.items(::active),true)
             checkRun()
             val all=db.timeline(p.id)

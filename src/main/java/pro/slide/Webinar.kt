@@ -1,0 +1,73 @@
+package pro.slide
+
+import kotlin.math.abs
+
+// Opt-in full-height slides on a black canvas with a detached moving speaker.
+// Keep unrecognized side content visible. Coordinates refer to the raw frame.
+internal class WebinarBounds {
+    private data class Strip(val l:Int,val r:Int,val tile:Int,val h:Int)
+    private var last:Strip?=null
+    private var prev:IntArray?=null
+    private var moving=false
+
+    fun read(a:IntArray,aspect:Float):List<Float>? {
+        val old=last
+        val b=prev
+        prev=a
+        last=null
+        if(aspect !in 1.48f..2.6f)return null
+        val light=IntArray(W)
+        for(i in a.indices)if(a[i]>50)light[i%W]++
+        val l=light.indexOfFirst{it>=H*2/3}
+        val r=light.indexOfLast{it>=H*2/3}+1
+        if(l<0 || r-l !in W/2..W*4/5 || (r-l)*aspect/W !in 1.05f..1.9f)return null
+        val leftRoom=l
+        val rightRoom=W-r
+        if(minOf(leftRoom,rightRoom)>W/6 || maxOf(leftRoom,rightRoom)<W/6)return null
+        fun edge(x:Int)= (0 until 12).count{a[it*W+x]>50}>=7 &&
+            (H-12 until H).count{a[it*W+x]>50}>=7
+        if(!edge(l+2) || !edge(r-3))return null
+        val onRight=rightRoom>leftRoom
+        val room=maxOf(leftRoom,rightRoom)
+        fun col(x:Int)=if(onRight)W-1-x else x
+        val opposite=if(onRight)0 until l-3 else r+3 until W
+        if(opposite.sumOf{light[it]}>24)return full
+        val side=0 until room-3
+        val width=(side.lastOrNull{light[col(it)]>=12}?:-1)+1
+        if(width==0){
+            if(side.sumOf{light[col(it)]}>24)return full
+            moving=false
+        }else{
+            if(width !in 40..86 || room-width<6)return full
+            var height=0
+            var rows=0
+            var stray=0
+            for(y in 0 until H){
+                var n=0
+                for(x in side)if(a[y*W+col(x)]>50){
+                    if(x>width+1)stray++ else n++
+                }
+                if(n>=10){height=y+1;rows++}else stray+=n
+            }
+            if(stray>32 || height !in 24..60 || rows<height-3 ||
+                height.toFloat()/width !in .38f.. .82f)return full
+            val strip=Strip(l,r,if(onRight)width else -width,height)
+            last=strip
+            val stable=old!=null && abs(strip.l-old.l)<=2 && abs(strip.r-old.r)<=2 &&
+                abs(strip.tile-old.tile)<=3 && abs(strip.h-old.h)<=3
+            if(!stable)moving=false
+            if(!moving && stable && b!=null){
+                var changes=0
+                for(y in 2 until height-2)for(x in 2 until width-2){
+                    val k=y*W+col(x)
+                    if(abs(a[k]-b[k])>24)changes++
+                }
+                if(changes in 12..width*height/2)moving=true
+            }
+            if(!moving)return full
+        }
+        val x0=maxOf(0,l-3)/W.toFloat()
+        val x1=minOf(W,r+3)/W.toFloat()
+        return listOf(x0,0f,x1,0f,x1,1f,x0,1f)
+    }
+}

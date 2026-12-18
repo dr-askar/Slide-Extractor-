@@ -64,6 +64,17 @@ fun panel(a:IntArray,aspect:Float):List<Float> {
        val l=cols.indexOfFirst{it>h*.55}
        val r=cols.indexOfLast{it>h*.55}
        if(l<0||r-l<.47*W)continue
+       // A paragraph can split one white slide into separate bright runs.
+       if(!dark && (top>=5 || end<H-5)){
+          fun continues(ys:IntRange):Boolean{
+             var matches=0
+             for(row in ys){
+                if((l..r).count{inside(a[row*W+it])}>(r-l)*.65 && ++matches>=3)return true
+             }
+             return false
+          }
+          if(continues(0 until top-1) || continues(end+2 until H))continue
+       }
        val ratio=(r-l+1).toDouble()/W*H/h*aspect
        if(ratio !in 1.05..2.35 && !(ratio in 2.35..3.2 && top>H/5 && end<H*4/5 && r-l>W*.95))continue
        val area=(r-l+1)*h.toDouble()/N

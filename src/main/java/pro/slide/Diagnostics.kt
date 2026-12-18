@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun Context.metricsFile(id:Long)=File(folder(id),"performance.csv")
 
 internal object Metrics {
- const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens"
+ const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens,groupedCalls,singleCalls,rejectedGroups,groupedNotes,groupingEnabled,noteLanguage,sourceDurationMs"
  private val active=ThreadLocal<Run>()
  internal class Run(val name:String,val power:PowerManager){
     val timing=SpeechTiming()
@@ -33,6 +33,13 @@ internal object Metrics {
     var usageReports=0L
     var inputTokens=0L
     var outputTokens=0L
+    var groupedCalls=0
+    var singleCalls=0
+    var rejectedGroups=0
+    var groupedNotes=0
+    var grouping:Boolean?=null
+    var noteLanguage=""
+    var duration:Long?=null
     var ocr=0L
     var frames=0L
     var ocrMs=0L
@@ -56,6 +63,19 @@ internal object Metrics {
  fun requestTime(ms:Long){active.get()?.let{it.networkMs+=ms}}
  fun usage(input:Long,output:Long){
     active.get()?.let{it.usageReports++;it.inputTokens+=input;it.outputTokens+=output}
+ }
+ fun smartSettings(grouped:Boolean,lang:String,duration:Long){
+    active.get()?.let{r->
+       r.grouping=grouped
+       r.noteLanguage=lang.takeIf{it in listOf("source","ar","en","de")}.orEmpty()
+       r.duration=duration.takeIf{it>0}
+    }
+ }
+ fun smartRequest(grouped:Boolean){
+    active.get()?.let{r->r.models++;if(grouped)r.groupedCalls++ else r.singleCalls++}
+ }
+ fun groupResult(count:Int){
+    active.get()?.let{r->if(count==0)r.rejectedGroups++ else r.groupedNotes+=count}
  }
  fun model(){active.get()?.let{it.models++}}
  fun <T> ocr(read:()->T):T{
@@ -97,7 +117,8 @@ internal object Metrics {
           val build=BuildConfig.VERSION_NAME+"-"+BuildConfig.BUILD_TYPE
           val row=listOf(r.name,r.start,wall,cpu,r.pss,r.models,r.ocr,r.frames,r.heat,delta,build,device,r.ocrMs,outcome)+r.timing.fields(wall-(SystemClock.uptimeMillis()-r.uptime))
           val report=listOf(r.networkMs,r.draftsSaved,r.usageReports,
-              r.inputTokens.takeIf{r.usageReports>0},r.outputTokens.takeIf{r.usageReports>0})
+              r.inputTokens.takeIf{r.usageReports>0},r.outputTokens.takeIf{r.usageReports>0},
+              r.groupedCalls,r.singleCalls,r.rejectedGroups,r.groupedNotes,r.grouping,r.noteLanguage,r.duration)
           append(c.metricsFile(id),(row+report).joinToString(","){it?.toString().orEmpty()})
        }
     }
@@ -161,6 +182,10 @@ internal object Metrics {
             Text("ChatGPT · "+stamp(elapsed))
             if(data.first()=="pipeline-smart")Text(t("Includes time waiting for Whisper. Do not add these times.","يشمل انتظار التفريغ. لا تجمع الزمنين."))
             Text(t("Requests","الطلبات")+" · "+calls)
+            if(data.getOrNull(33)=="true"){
+                Text(t("Grouped / individual","طلبات مجمّعة / فردية")+" · "+data[29]+" / "+data[30])
+                Text(t("Groups with invalid replies","مجموعات تعذّر مطابقة ردّها")+" · "+data[31])
+            }
             if(!data.getOrNull(25).isNullOrEmpty()){
                 Text(t("Drafts saved","المسودات المحفوظة")+" · "+data[25])
                 Text(t("Request time","زمن الطلبات")+" · "+stamp(data[24].toLongOrNull()?:0L))

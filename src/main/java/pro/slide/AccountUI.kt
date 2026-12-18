@@ -149,7 +149,15 @@ import kotlinx.coroutines.*
     }
     val modes=listOf(t("Local Qwen","محلي Qwen"),t("Online","عبر الإنترنت"),t("Hybrid · Qwen","هجين · Qwen"),t("Smart · ChatGPT","ذكي · ChatGPT"))
     val langs=listOf(t("Source","الأصلية"),"العربية","English","Deutsch")
-    val valid=(!smart || account?.plan==true) && (smart || mode==1 || local!=null) && (!online || (account!=null && !loading && !failure &&
+    val estimate=if(smart && !before)key(project.id,target,grouped){
+        produceState<Pair<Int,Int>?>(null){
+            value=withContext(Dispatchers.IO){
+                val items=smartItems(Library.of(c).timeline(project.id),NoteScope.entries[target])
+                items.size to estimatedRequests(items,grouped)
+            }
+        }.value
+    }else null
+    val valid=(!smart || (account?.plan==true && (before || (estimate?.first?:0)>0))) && (smart || mode==1 || local!=null) && (!online || (account!=null && !loading && !failure &&
         model.matches(Regex("[A-Za-z0-9._:/-]{1,120}")) && (!account.plan || models.any{it.first==model})))
     val scroll=rememberScrollState()
     LaunchedEffect(consent){scroll.scrollTo(0)}
@@ -162,6 +170,8 @@ import kotlinx.coroutines.*
                 if(it==3)keys.firstOrNull{key->key.plan}?.let{key->selected=key.id}
             }
             Options(t("Language","اللغة"),langs,language){language=it}
+            if(smart && language==0)Text(t("Source may mix languages. Select a language for all notes.",
+                "قد تجمع «الأصلية» أكثر من لغة. اختر «العربية» لشرح جميع الشرائح بالعربية."))
             if(online){
                 AccountSettings{reload++}
                 if(account!=null){
@@ -202,16 +212,10 @@ import kotlinx.coroutines.*
                 val targets=listOf(t("Missing only","الناقص فقط"),t("Missing + problem drafts","الناقص والمسودات المتعثّرة"),t("All unapproved","كل غير المعتمد"))
                 if(!consent)Options(t("Slides","الشرائح"),targets,target){target=it}
                 else Text(targets[target])
-                val estimate by produceState<Pair<Int,Int>?>(null,project.id,target,grouped){
-                    value=null
-                    value=withContext(Dispatchers.IO){
-                        val items=smartItems(Library.of(c).timeline(project.id),NoteScope.entries[target])
-                        items.size to estimatedRequests(items,grouped)
-                    }
-                }
+                if(estimate==null)LinearProgressIndicator()
                 estimate?.let{(n,calls)->
                     Text(t("$n slides · about $calls requests","$n شريحة · حوالي $calls طلب"))
-                    if(n==0)Text(t("Use PDF + AI drafts for saved notes.","للمسودات الموجودة اختر تصدير المسودات المحفوظة."))
+                    if(n==0)Text(t("No eligible text. Change the selection or export saved drafts.","لا نصوص مؤهلة. غيّر نطاق الشرائح أو صدّر المسودات المحفوظة."))
                 }
             }
          }

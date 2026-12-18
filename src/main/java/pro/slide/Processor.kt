@@ -367,7 +367,9 @@ class Processor:Service(){
    val dir=folder(p.id)
    val quick=!p.live && getSharedPreferences("processing",0).getBoolean(fastKey(p.id),false)
    val gate=Gate(if(p.camera)1000 else 680)
-   val layout=Layout(getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,false))
+   val webinar=getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,false)
+   val deck=if(webinar)WebinarBounds() else null
+   val layout=Layout(webinar)
    var prior=db.last(p.id)
    val manual=if(p.camera && p.auto && p.crop.isEmpty()) {
       runCatching {
@@ -428,8 +430,9 @@ class Processor:Service(){
          val aspect=thumb.width.toFloat()/thumb.height
          thumb.recycle()
          val auto=p.auto && manual==full
-         val motion=if(auto)layout.read(a) else Region()
-         val panel=if(auto && motion.left==0 && motion.right==W)panel(a,aspect)else full
+         val wide=if(auto)deck?.read(a,aspect) else null
+         val motion=if(auto && wide==null)layout.read(a) else Region()
+         val panel=wide?:if(auto && motion.left==0 && motion.right==W)panel(a,aspect)else full
          // Analyze the same area that will be read and exported. Leave a small
          // inset so a one-pixel player border doesn't count as new content.
          val area=if(panel==full)motion else motion.copy(

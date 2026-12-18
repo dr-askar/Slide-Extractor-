@@ -60,9 +60,9 @@ class SmartTest {
         val saved=mutableListOf<String>()
         val calls=mutableListOf<Boolean>()
         val writer=SmartWriter{_,multi->calls+=multi;if(multi)"[bad]" else "valid"}
-        repeat(2){writer.write(items){_,s->saved+=s}}
-        assertEquals(listOf(true,false,false,false,false),calls)
-        assertEquals(List(4){"valid"},saved)
+        repeat(3){writer.write(items){_,s->saved+=s}}
+        assertEquals(listOf(true,false,false,true,false,false,false,false),calls)
+        assertEquals(List(6){"valid"},saved)
         var requests=0
         val error=SmartWriter{_,_->requests++;throw ServiceError(429)}
         assertTrue(runCatching{error.write(items){_,_->fail()}}.exceptionOrNull() is ServiceError)
@@ -114,6 +114,29 @@ class SmartTest {
         assertEquals(12,feed.items{true}.count())
         assertEquals(0,feed.items{false}.count())
     }
+    @Test fun recoverAfterSingleMalformedReply(){
+        val items=(1..145).map{entry(it)}
+        var calls=0
+        val results=mutableListOf<Int>()
+        val saved=mutableListOf<Long>()
+        val engine=SmartWriter({results.add(it)}){raw,group->
+            calls++
+            if(!group)"single" else if(calls==8)"[]" else
+                JsonArray(Json.parseToJsonElement(raw).jsonArray.reversed().map{
+                    val id=it.jsonObject.str("id")
+                    buildJsonObject{put("id",id);put("note","verified "+id)}
+                }).toString()
+        }
+        for(group in noteGroups(items.asSequence(),true))engine.write(group){item,text->
+            if(item.raw.id in 29L..32L || item.raw.id==145L)assertEquals("single",text)
+            else assertEquals("verified "+item.key,text)
+            saved+=item.raw.id
+        }
+        assertEquals(items.map{it.raw.id},saved)
+        assertEquals(41,calls)
+        assertEquals(140,results.sum())
+        assertEquals(1,results.count{it==0})
+    }
     @Test fun usageIsOptional(){
         val delta="""data: {"type":"response.output_text.delta","delta":"Hello"}"""
         val event="""data: {"type":"response.completed","response":{"usage":{"input_tokens":230,"output_tokens":91}}}"""
@@ -128,10 +151,10 @@ class SmartTest {
             val old=Metrics.header.substringBefore(",networkMs")
             val line=List(24){"1"}.joinToString(",")
             f.writeText("$old\n$line\n")
-            Metrics.append(f,line+",90,4,1,100,30")
+            Metrics.append(f,line+",90,4,1,100,30,1,0,0,4,true,ar,60000")
             val rows=f.readLines()
-            assertTrue(rows.all{it.split(",").size==29})
-            assertEquals(line+",,,,,",rows[1])
+            assertTrue(rows.all{it.split(",").size==36})
+            assertEquals(line+",".repeat(12),rows[1])
             assertEquals(Metrics.header,rows.first())
         }finally{f.delete()}
     }
