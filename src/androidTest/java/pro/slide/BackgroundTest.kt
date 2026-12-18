@@ -37,7 +37,7 @@ class BackgroundTest {
        val rows=c.metricsFile(p.id).readLines()
        assertEquals(Metrics.header,rows.first())
        val scan=rows.first{it.startsWith("video,")}.split(",")
-       assertEquals(14,scan.size)
+       assertEquals(Metrics.header.split(",").size,scan.size)
        assertTrue(scan[7].toLong()>0)
        assertTrue(scan[6].toLong()>0)
        assertTrue(rows.any{it.startsWith("dedup,")})

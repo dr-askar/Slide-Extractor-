@@ -53,6 +53,12 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
     text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
        Text(t("Base is built in. Small is optional, uses more memory and can be slower. Pick the speaker’s language for a single-language lecture. For medical lectures, select the main language even with English terms.",
        "نموذج Base مدمج. نموذج Small اختياري، أبطأ ويحتاج ذاكرة أكبر. حدّد لغة المحاضر إذا كانت واحدة، واختر لغة الشرح الأساسية حتى مع المصطلحات الإنكليزية."))
+       var light by remember{mutableStateOf(c.speechThreads()==1)}
+       Setting(t("Multitasking · experimental","تعدد المهام · تجريبي"),light){
+          light=it;c.getSharedPreferences("speech",0).edit().putBoolean("singleWorker",it).apply()
+       }
+       Text(t("Use one Whisper thread instead of two for the next run. This may reduce contention or take longer.",
+          "يستخدم التفريغ مسار معالجة واحداً بدل اثنين في التشغيل التالي. قد يخفّ التنافس مع التطبيقات الأخرى أو يطول التفريغ."))
        if(installed)Setting(t("Use Whisper Small","استخدام Whisper Small"),small){
           small=it;c.getSharedPreferences("speech",0).edit().putBoolean("quality",it).apply()
        }else{

@@ -5,6 +5,10 @@ import android.os.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
@@ -14,9 +18,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun Context.metricsFile(id:Long)=File(folder(id),"performance.csv")
 
 internal object Metrics {
- const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome"
+ const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns
  private val active=ThreadLocal<Run>()
- internal class Run(val name:String){
+ internal class Run(val name:String,val power:PowerManager){
+    val timing=SpeechTiming()
+    val uptime=SystemClock.uptimeMillis()
+    fun mode()=if(!power.isInteractive)2 else if(SpeechTiming.resumed)0 else 1
     val start=System.currentTimeMillis()
     val elapsed=SystemClock.elapsedRealtime()
     val cpu=Process.getElapsedCpuTime()
@@ -31,6 +38,14 @@ internal object Metrics {
        runCatching { heat=maxOf(heat,context.getSystemService(PowerManager::class.java).currentThermalStatus) }
     }
  }
+ fun decode(samples:Int,threads:Int,block:()->Unit){
+    val r=active.get()?:return block()
+    val changes=SpeechTiming.changes
+    val mode=r.mode()
+    val start=SystemClock.elapsedRealtime()
+    block()
+    r.timing.add(mode,r.mode(),changes!=SpeechTiming.changes,samples,SystemClock.elapsedRealtime()-start,threads)
+ }
  fun frame(){active.get()?.let{it.frames++}}
  fun model(){active.get()?.let{it.models++}}
  fun <T> ocr(read:()->T):T{
@@ -43,7 +58,7 @@ internal object Metrics {
     c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf{it in 0..100}
  }.getOrNull()
  fun <T> stage(c:Context,id:Long,name:String,paused:()->Boolean,task:()->T):T{
-    val r=Run(name)
+    val r=Run(name,c.getSystemService(PowerManager::class.java))
     val level=battery(c)
     val done=AtomicBoolean()
     val sampler=kotlin.concurrent.thread(isDaemon=true,name="SlideMetrics"){
@@ -70,8 +85,16 @@ internal object Metrics {
           val delta=if(level!=null && end!=null)(level-end).toString() else ""
           val device=(Build.MANUFACTURER+" "+Build.MODEL).filter{it.isLetterOrDigit() || it in " ._-"}.trim().trimStart('-')
           val build=BuildConfig.VERSION_NAME+"-"+BuildConfig.BUILD_TYPE
-          val row=listOf(r.name,r.start,wall,cpu,r.pss,r.models,r.ocr,r.frames,r.heat,delta,build,device,r.ocrMs,outcome)
+          val row=listOf(r.name,r.start,wall,cpu,r.pss,r.models,r.ocr,r.frames,r.heat,delta,build,device,r.ocrMs,outcome)+r.timing.fields(wall-(SystemClock.uptimeMillis()-r.uptime))
           val file=c.metricsFile(id)
+          if(file.exists() && file.useLines{it.firstOrNull()}==header.substringBefore(",threads,")){
+             val temp=File(file.parentFile,"metrics.tmp")
+             temp.bufferedWriter().use{out->
+                out.appendLine(header)
+                file.useLines{lines->lines.drop(1).forEach{out.appendLine(it+",".repeat(10))}}
+             }
+             check(temp.renameTo(file))
+          }
           file.appendText((if(file.length()==0L)header+"\n" else "")+row.joinToString(",")+"\n")
        }
     }
@@ -97,19 +120,35 @@ internal object Metrics {
  TextButton({show=true}){Text(t("Performance","الأداء"))}
  if(show){
     var last by remember{mutableStateOf<String?>(null)}
+    var speech by remember{mutableStateOf<List<String>?>(null)}
     LaunchedEffect(id){
-       last=withContext(Dispatchers.IO){runCatching{c.metricsFile(id).useLines{it.drop(1).lastOrNull()}}.getOrNull()}
+       val rows=withContext(Dispatchers.IO){runCatching{c.metricsFile(id).readLines().drop(1)}.getOrDefault(emptyList())}
+       last=rows.lastOrNull()
+       speech=rows.lastOrNull{it.startsWith("speech-") && it.split(",").getOrNull(14) in listOf("1","2")}?.split(",")
     }
     AlertDialog(onDismissRequest={show=false},title={Text(t("Stage timings","زمن المعالجة"))},
       text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
         val row=last?.split(",")
         if(row==null || row.size<14)Text(t("Run processing first.","شغّل المعالجة أولاً."))
         else Text(t("Last stage","آخر مرحلة")+" · "+row[0]+"\n"+row[2]+" ms · OCR "+row[6]+" × · "+row[12]+" ms\n"+
            t("Model calls","استدعاءات النموذج")+" · "+row[5]+"\n\n"+
            t("CSV includes device model and timings for this project. No lecture content.",
              "يتضمن التقرير طراز الجهاز وأزمنة مراحل المشروع دون محتوى المحاضرة."))
+        speech?.let{data->
+           Text("\n"+t("Last measured Whisper run · seconds per minute of input (lower is faster)",
+                       "آخر تفريغ مقاس · ثواني المعالجة لكل دقيقة صوت (الأقل أسرع)"))
+           val labels=listOf(t("In app","داخل التطبيق"),t("Background · screen on","خلفية والشاشة شغالة"),
+              t("Screen inactive","الشاشة غير نشطة"),t("Switched","أثناء التبديل"))
+           labels.forEachIndexed{i,label->
+              val seconds=secondsPerMinute(data,15+i*2)
+              Text(label+"  ·  "+(seconds?.toString()?:"—"))
+           }
+        }
+        }
       },
       confirmButton={TextButton({save.launch("SlideExtract-performance.csv")},enabled=last!=null){Text(t("Save CSV","حفظ CSV"))}},
       dismissButton={TextButton({show=false}){Text(t("Close","إغلاق"))}})
  }
 }
+internal fun Context.speechThreads()=if(getSharedPreferences("speech",0).getBoolean("singleWorker",false))1 else 2

@@ -12,13 +12,14 @@ import kotlin.math.*
 class Voice(c:Context,lang:String,large:Boolean=c.qualitySpeech()):AutoCloseable {
  var detected=""
     private set
+ private val cpuThreads=c.speechThreads()
  private val prefix=if(large)File(c.smallDir(),"small").absolutePath else "speech/base"
  private val asr=OfflineRecognizer(if(large)null else c.assets,OfflineRecognizerConfig(
    featConfig=FeatureConfig(sampleRate=16000,featureDim=80),
    modelConfig=OfflineModelConfig(
      whisper=OfflineWhisperModelConfig(encoder="$prefix-encoder.int8.onnx",
         decoder="$prefix-decoder.int8.onnx",language=if(lang=="auto")"" else lang,task="transcribe"),
-     tokens="$prefix-tokens.txt",numThreads=2,modelType="whisper")))
+     tokens="$prefix-tokens.txt",numThreads=cpuThreads,modelType="whisper")))
  fun recognize(samples:FloatArray):String {
    detected=""
    val window=speechWindow(samples)
@@ -27,7 +28,7 @@ class Voice(c:Context,lang:String,large:Boolean=c.qualitySpeech()):AutoCloseable
    try {
       stream.acceptWaveform(compactSilence(window),16000)
       Metrics.model()
-      asr.decode(stream)
+      Metrics.decode(samples.size,cpuThreads){asr.decode(stream)}
       val result=asr.getResult(stream)
       detected=result.lang.trim().removePrefix("<|").removeSuffix("|>")
       return result.text.trim()

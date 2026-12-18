@@ -190,7 +190,13 @@ class Processor:Service(){
  }
  private var liveMode=false
  private var projectId=-1L
- private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+ private val worker=java.util.concurrent.Executors.newSingleThreadExecutor{job->
+    Thread({
+       runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
+       job.run()
+    },"SlideProcessor")
+ }.asCoroutineDispatcher()
+ private val scope=CoroutineScope(SupervisorJob()+worker)
  private val nm by lazy{getSystemService(NotificationManager::class.java)}
  private val power by lazy{getSystemService(PowerManager::class.java)}
  private fun notification(label:String):Notification{
@@ -314,7 +320,7 @@ class Processor:Service(){
    }
    return if(restart)START_REDELIVER_INTENT else START_NOT_STICKY
  }
- override fun onDestroy(){pause=true;scope.cancel();super.onDestroy()}
+ override fun onDestroy(){pause=true;scope.cancel();worker.close();super.onDestroy()}
  override fun onTimeout(startId:Int,fgsType:Int){pause=true;stopSelf()}
 
  private fun process(p:Project,db:Store,consent:Intent?){

@@ -38,6 +38,8 @@ val LocalArabic=compositionLocalOf{false}
 @Composable fun t(en:String,ar:String)=if(LocalArabic.current)ar else en
 
 class MainActivity:ComponentActivity(){
+ override fun onResume(){super.onResume();SpeechTiming.resumed=true}
+ override fun onPause(){SpeechTiming.resumed=false;super.onPause()}
  override fun onCreate(savedInstanceState:Bundle?){
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
