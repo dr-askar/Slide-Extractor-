@@ -89,6 +89,31 @@ abstract class Store {
    }
    return fresh.copy(id=id)
  }
+ // The speech pass can finish during a request. Compare the current source
+ // and draft inside the same transaction that writes the reply.
+ @Transaction open fun commitDraft(raw:Slide,source:Slide,body:String,language:String):Boolean{
+    val now=slide(raw.id)?:return false
+    val merged=if(raw.transcript!=source.transcript && source.spoken && !raw.spoken && !raw.hidden &&
+        raw.transcript.isBlank() && source.repeatOf==0L && raw.draft.isBlank() && now==raw &&
+        !hasRepeat(raw.id)) {
+        // A completed interval can be saved before the speech pass finishes.
+        // Leave spoken=false until final alignment, so pause can reuse the slices.
+        now.copy(transcript=source.transcript,summary=source.summary)
+    }else now
+    if(now.hidden || now.approved || now.draft!=raw.draft || now.sourceKey!=raw.sourceKey ||
+        now.text!=raw.text || now.project!=raw.project || now.time!=raw.time)return false
+    val live=if(hasRepeat(raw.id))merged.withRepeats(timeline(now.project)) else merged
+    if(live.sourceId()!=source.sourceId())return false
+    write(merged.copy(draft=body,draftLanguage=language,sourceKey=source.sourceId(),approved=false))
+    return true
+ }
+ @Query("SELECT EXISTS(SELECT 1 FROM Slide WHERE repeatOf=:owner AND hidden=1)") abstract fun hasRepeat(owner:Long):Boolean
+ @Transaction open fun finishSpeech(items:List<Slide>){
+    for(item in items){
+        val current=slide(item.id)?:continue
+        write(current.copy(transcript=item.transcript,summary=item.summary,spoken=item.spoken))
+    }
+ }
  @Transaction open fun commit(p:Project,s:Slide, prior:Slide?):Slide {
    if(prior!=null) write(prior)
    val result=write(s)

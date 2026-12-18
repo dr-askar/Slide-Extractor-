@@ -36,13 +36,17 @@ internal suspend fun Context.batch(p:Project,db:Store,job:Intent,notify:(String)
         writeNotes(this,p,db,0,lang,active,notify)
         return
     }
-    check(BuildConfig.ASSISTED && mode in listOf("remote","hybrid","smart"))
+    if(mode=="smart"){
+        val result=smartNotes(p,db,job,context,null,notify)
+        db.save(p.copy(state=result))
+        return
+    }
+    check(BuildConfig.ASSISTED && mode in listOf("remote","hybrid"))
     val keyId=requireNotNull(job.getStringExtra("account"))
     val model=requireNotNull(job.getStringExtra("model"))
     val language=when(lang){"ar"->"Arabic";"en"->"English";"de"->"German";else->"the source language"}
     val all=db.timeline(p.id)
-    val replace=mode=="smart" && job.action=="batch" && job.getBooleanExtra("replaceDrafts",false)
-    val pending=all.filterNot{it.hidden}.map{it to it.withRepeats(all)}.filter{batchEligible(it.second,replace)}
+    val pending=all.filterNot{it.hidden}.map{it to it.withRepeats(all)}.filter{batchEligible(it.second)}
     val power=getSystemService(PowerManager::class.java)
     val battery=getSystemService(BatteryManager::class.java)
     fun allowed()=active() && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE &&
@@ -54,9 +58,9 @@ internal suspend fun Context.batch(p:Project,db:Store,job:Intent,notify:(String)
                 if(!allowed()){status="AI paused · متابعة لاحقاً";break}
                 val (raw,s)=pair
                 val ocr=s.readableText()
-                val speech=s.transcript
+                val speech=withoutLoops(s.transcript)
                 if(!shouldSend(mode=="hybrid",s.quality,ocr,speech))continue
-                val progress=(if(mode=="smart")"ChatGPT" else "AI")+" · ${i+1} / ${pending.size}"
+                val progress="AI · ${i+1} / ${pending.size}"
                 db.save(p.copy(state=progress));notify(progress)
                 val pieces=batchParts("OCR\n$ocr\n\nTranscript\n$speech")
                 val result=mutableListOf<String>()
@@ -65,7 +69,6 @@ internal suspend fun Context.batch(p:Project,db:Store,job:Intent,notify:(String)
                     if(!allowed())break
                     val key=currentKey(this,keyId)
                     if(!allowed())break
-                    check(mode!="smart" || key.plan)
                     Metrics.model()
                     val body=if(key.plan)planAnswer(key,model,language,piece)
                       else requestStudyBlocking(StudyQuery(Provider.valueOf(key.kind),model,StudyTask.NOTES,language,piece),key.secret,context).body
@@ -85,12 +88,7 @@ internal suspend fun Context.batch(p:Project,db:Store,job:Intent,notify:(String)
         }
     }catch(e:CancellationException){throw e}
     catch(e:Exception){
-        status=when((e as? ServiceError)?.status){
-            401,403->"AI · Check account / تحقق من الحساب"
-            402,429->"AI · Usage limit / راجع الرصيد أو حدود الاستخدام"
-            400,404,422->"AI · Check model / تحقق من النموذج"
-            else->"AI · Interrupted / انقطع الطلب، تابع لاحقاً"
-        }
+        status=aiFailure(e)
     }
     db.save(p.copy(state=status))
 }

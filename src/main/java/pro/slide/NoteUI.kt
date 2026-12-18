@@ -220,7 +220,7 @@ private fun exactBytes(n:Long)="%,d".format(java.util.Locale.US,n)
        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
           if(current.isNotBlank()){
              Text(if(s.approved)t("Reviewed note","صياغة معتمدة") else t("AI draft · check the sources","مسودة ذكية · راجع المصدرين"),fontWeight=FontWeight.Bold)
-             SelectionContainer{Text(current,style=style)}
+             SelectionContainer{Text(if(s.approved)current else remember(current){readableDraft(current)},style=style)}
              if(!s.approved)Details(s,current)
           }else if(s.draft.isNotEmpty())Text(t("Sources changed. Regenerate to export.","تغيّر النص الأصلي. أعد الصياغة قبل التصدير."))
           else Text(if(s.transcript.isNotBlank() && s.readableText().isNotBlank())t("Slide + transcript","الشريحة والتفريغ")

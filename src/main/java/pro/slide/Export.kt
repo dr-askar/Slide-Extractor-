@@ -84,6 +84,10 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
     for(group in list.chunked(f.cols*f.rows)){
        val single=f.cols==1
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
+       val panel=if(f==Format.STUDY || f==Format.DRAFTS)
+           StudyPanel(group.first(),f==Format.DRAFTS,index+1,list.size) else null
+       var saved:com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject?=null
+       do {
        val page=PDPage(size); doc.addPage(page)
        PDPageContentStream(doc,page).use{stream->
              fun searchable(lines:JSONArray,x:Float,y:Float,h:Float,ratio:Float){
@@ -109,58 +113,25 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                stream.showText(text);stream.endText();if(actual)stream.endMarkedContent()
              }
              }
-         val study=f==Format.STUDY || f==Format.DRAFTS
-         val slide=group.first()
-         val studyText=if(study)slide.studyCopy(f==Format.DRAFTS) else ""
-         val below=study && studyText.length<=270 && studyText.count{it=='\n'}<=6
-         val cw=if(study && !below)520f else (size.width-24)/f.cols
-         val ch=if(below)433f else (size.height-24)/f.rows
+         val below=panel?.below==true
+         val cw=if(panel!=null && !below)515f else (size.width-24)/f.cols
+         val ch=if(below)414f else (size.height-24)/f.rows
          group.forEachIndexed{i,s->
-           val b=printCopy(rendered(s),f)
-           try{
+           val image=saved?:run {
+              val b=printCopy(rendered(s),f)
+              try{JPEGFactory.createFromImage(doc,b,.95f)}finally{b.recycle()}
+           }
+           if(panel!=null)saved=image
+           run{
              val left=12+cw*(i%f.cols); val bottom=size.height-12-ch*(i/f.cols+1)
              val notes=if(single)0f else 42f
-             val ratio=min((cw-10)/b.width,(ch-10-notes)/b.height)
-             val w=b.width*ratio; val h=b.height*ratio
+             val ratio=min((cw-10)/image.width,(ch-10-notes)/image.height)
+             val w=image.width*ratio; val h=image.height*ratio
              val x=left+(cw-w)/2; val y=bottom+notes+(ch-notes-h)/2
-             stream.drawImage(JPEGFactory.createFromImage(doc,b,.95f),x,y,w,h)
-             if(study){
-                val text=studyText
-                val px=if(below)17f else 537f
-                val py=if(below)16f else 30f
-                val pw=if(below)808f else 285f
-                val ph=if(below)132f else 535f
-                val zoom=3f
-                val panel=Bitmap.createBitmap((pw*zoom).toInt(),(ph*zoom).toInt(),Bitmap.Config.ARGB_8888)
-                val canvas=Canvas(panel)
-                canvas.drawColor(Color.rgb(237,246,244))
-                val paint=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
-                   textSize=39f;color=Color.rgb(12,56,60)
-                }
-                val pad=30
-                val limit=panel.height-2*pad
-                fun layout()=android.text.StaticLayout.Builder.obtain(text,0,text.length,paint,panel.width-2*pad)
-                  .setLineSpacing(5f,1f).setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).build()
-                var lines=layout()
-                while(lines.height>limit && paint.textSize>26f){paint.textSize-=1f;lines=layout()}
-                val clipped=lines.height>limit
-                val boxes=JSONArray()
-                var end=0
-                for(j in 0 until lines.lineCount){
-                   if(lines.getLineBottom(j)>limit-(if(clipped)45 else 0))break
-                   end=lines.getLineBottom(j)
-                   val value=text.substring(lines.getLineStart(j),lines.getLineEnd(j)).trim()
-                   if(value.isEmpty())continue
-                   boxes.put(JSONArray().put(value).put(pad+lines.getLineLeft(j).toInt())
-                     .put(pad+lines.getLineTop(j)).put(pad+lines.getLineRight(j).toInt())
-                     .put(pad+lines.getLineBaseline(j)))
-                }
-                canvas.translate(pad.toFloat(),pad.toFloat())
-                canvas.save();canvas.clipRect(0,0,panel.width-2*pad,end);lines.draw(canvas);canvas.restore()
-                if(clipped)canvas.drawText("…  Full text in Markdown",0f,limit-5f,paint)
-                stream.drawImage(JPEGFactory.createFromImage(doc,panel,.96f),px,py,pw,ph)
-                searchable(boxes,px,py,ph,1f/zoom)
-                panel.recycle()
+             stream.drawImage(image,x,y,w,h)
+             if(panel!=null)panel.draw{bitmap,boxes->
+                stream.drawImage(JPEGFactory.createFromImage(doc,bitmap,.96f),panel.x,panel.y,panel.width,panel.height)
+                searchable(boxes,panel.x,panel.y,panel.height,1f/panel.zoom)
              }
              if(!single){
                 stream.setLineWidth(.3f)
@@ -170,10 +141,11 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
                 }
              }
              searchable(JSONArray(s.boxes),x,y,h,ratio)
-           } finally {b.recycle()}
-           progress(++index)
+           }
+           if(panel?.more!=true)progress(++index)
          }
        }
+       } while(panel?.more==true)
     }
     doc.save(out)
  }

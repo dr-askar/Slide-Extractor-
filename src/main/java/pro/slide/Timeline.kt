@@ -43,14 +43,30 @@ internal fun promptEcho(s:String)=listOf("/no_think","<|im_","<think>","Only the
 // Never split a sentence to fit the visual timeline. Estimate sentence intervals
 // by text length when Whisper supplies no word timings. Ties go to the earlier slide.
 internal fun alignSpeech(starts:List<Long>,slices:List<SpeechSlice>,lang:String):List<String>{
-    val out=List(starts.size){StringBuilder()}
-    var previous=""
-    for(slice in slices){
+    val cursor=SpeechAlignment(starts,lang)
+    slices.forEach(cursor::append)
+    return starts.indices.map(cursor::text)
+}
+
+// The same aligner drives previews and final speech. Only publish an interval
+// once a later chunk starts at or beyond its end, including any overlap.
+internal class SpeechAlignment(private val starts:List<Long>,private val lang:String){
+    private val out=List(starts.size){StringBuilder()}
+    private var previous=""
+    private var nextReady=0
+    fun text(index:Int)=out[index].toString()
+    fun readyBefore(at:Long,emit:(Int,String)->Unit){
+        while(nextReady+1<starts.size && starts[nextReady+1]<=at){
+            emit(nextReady,text(nextReady))
+            nextReady++
+        }
+    }
+    fun append(slice:SpeechSlice){
         val clean=cleanAudio(slice.raw)
         val text=if(slice.overlap && previous.isNotEmpty())
             joinSpeech(previous,clean,true).removePrefix(previous).trim() else clean
         previous=clean
-        if(text.isBlank())continue
+        if(text.isBlank())return
         val pieces=text.split(Regex("""(?<=[.!?؟。])\s+|\n+""")).filter{it.isNotBlank()}
         val length=pieces.sumOf{it.length}.coerceAtLeast(1)
         var used=0
@@ -73,7 +89,6 @@ internal fun alignSpeech(starts:List<Long>,slices:List<SpeechSlice>,lang:String)
             dest.append(piece)
         }
     }
-    return out.map{it.toString()}
 }
 
 internal fun dominantSpeech(slices:List<SpeechSlice>):String?{

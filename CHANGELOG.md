@@ -1,5 +1,9 @@
 # SlideExtract changes
 
+## 0.6.0-p8 · build 18 · 2026-12-18
+
+The assisted test build adds [grouped Smart notes, selective repair and live progress](docs/ACCOUNTS.md). Existing projects can export saved drafts locally with visible source warnings. Long notes continue beside the original slide. Speech and note generation can overlap during extraction. The selected speech model is respected by default. Storage remains at Room schema 7.
+
 ## 0.6.0-p2 · build 12 · 2026-12-17
 
 [Continuous speech windows](docs/CONTINUOUS.md), Room 7 checkpoints, script and prompt checks, optional detached camera detection, named model metrics. Diagnostic builds are private tests.

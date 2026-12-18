@@ -130,8 +130,10 @@ fun chapterStarts(list:List<Slide>,builds:List<Long>):List<Long>{
  }
 }
 
-fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.qualitySpeech(),progress:(String)->Unit){
- val intervals=speechIntervals(db.timeline(p.id))
+internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.qualitySpeech(),feed:SmartFeed?=null,progress:(String)->Unit){
+ val timeline=db.timeline(p.id)
+ val intervals=speechIntervals(timeline)
+ val repeatOwners=timeline.filter{it.hidden}.map{it.repeatOf}.toSet()
  val list=intervals.map{it.first()}
  if(list.isEmpty())return
  var i=list.indexOfFirst{!it.spoken}
@@ -161,8 +163,23 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.quality
  var language=p.voice
  var voice:Voice?=null
  var count=0
+ var cursor:SpeechAlignment?=null
+ fun advance(slice:SpeechSlice){
+    // Wait for the automatic language vote before deriving warning flags.
+    if(cursor==null){
+        if(language=="auto" && count<5)return
+        cursor=SpeechAlignment(starts.drop(i),language).also{engine->slices.forEach(engine::append)}
+    }else cursor!!.append(slice)
+    if(feed!=null)cursor!!.readyBefore(slice.startMs){idx,text->
+        val s=list[i+idx]
+        if(!s.hidden && !s.spoken && !s.approved && s.id !in repeatOwners && s.transcript.isBlank() && s.draft.isBlank()){
+            feed.offer(s,s.copy(transcript=text,summary=highlights(text,s.text),spoken=true))
+        }
+    }
+ }
  val scale=if(p.live && p.soundUri.isEmpty())p.speed.toDouble() else 1.0
- val audio=AcousticTimeline(scale){start,end,samples,overlap->
+ fun decodeWindow(window:AudioWindow){
+    val (start,end,samples,overlap)=window
     if(allowed()){
        val old=cached.getOrNull(count)
        val slice=if(old!=null && old.startMs==start && old.endMs==end && old.overlap==overlap)old else{
@@ -179,34 +196,44 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.quality
              language=vote
           }
        }
-       progress("$model · $language · "+stamp(end)+" / "+stamp(p.duration))
+       advance(slice)
+       val status=if(feed==null)"" else " · ChatGPT ✓ ${feed.saved}"
+       progress("$model · $language · "+stamp(end)+" / "+stamp(p.duration)+status)
     }
  }
  progress("$model · "+stamp(from)+" / "+stamp(p.duration))
  // Replay inexpensive decoding from a deterministic origin on resume. Reuse
  // completed inference windows, including the exact overlap and language vote.
  try{
-    audioTrack(c,p,from,::allowed){at,samples->
-       total+=samples.size
-       if(!interrupted)audio.add(at,samples)
+    fun read(active:()->Boolean,send:(AudioWindow)->Unit){
+        val audio=AcousticTimeline(scale){start,end,samples,overlap->
+            send(AudioWindow(start,end,samples,overlap))
+        }
+        audioTrack(c,p,from,active){at,samples->
+            total+=samples.size
+            if(active())audio.add(at,samples)
+        }
+        if(active()){
+            check(total>0){"No decoded audio"}
+            audio.finish()
+        }
     }
-    if(!allowed())return
-    check(total>0){"No decoded audio"}
-    audio.finish()
+    if(c.speechThreads()>1)aheadAudio(::allowed,::read,::decodeWindow)
+    else read(::allowed,::decodeWindow)
  }finally{voice?.close()}
  if(!allowed())return
- val aligned=alignSpeech(starts.drop(i),slices,language)
+ val aligned=cursor?:SpeechAlignment(starts.drop(i),language).also{engine->slices.forEach(engine::append)}
  val changes=mutableListOf<Slide>()
  for(j in i until list.size){
     if(!allowed())return
     val s=list[j]
     if(s.spoken)continue
-    val text=aligned[j-i]
+    val text=aligned.text(j-i)
     changes+=s.copy(transcript=text,summary=highlights(text,s.text),spoken=true)
     changes+=intervals[j].drop(1).map{it.copy(spoken=true)}
  }
  if(!allowed())return
- db.writeBatch(changes)
+ db.finishSpeech(changes)
  if(p.live)c.recording(p).delete()
  if(db.timeline(p.id).none{it.transcript.isNotBlank()})progress("No speech detected")
 }

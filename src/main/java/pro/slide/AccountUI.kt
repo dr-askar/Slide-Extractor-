@@ -114,8 +114,11 @@ import kotlinx.coroutines.*
     var keys by remember{mutableStateOf(emptyList<Credential>())}
     var selected by remember{mutableStateOf("")}
     var mode by remember{mutableIntStateOf(0)}
-    var replace by remember{mutableStateOf(false)}
-    var fast by remember{mutableStateOf(true)}
+    var target by remember{mutableIntStateOf(0)}
+    var fast by remember{mutableStateOf(false)}
+    var grouped by remember{mutableStateOf(true)}
+    var pipeline by remember{mutableStateOf(true)}
+    val canStream=before && project.voice!="off" && !project.live && !project.photos
     val smart=mode==3
     var language by remember{mutableIntStateOf(0)}
     var model by remember{mutableStateOf("")}
@@ -155,7 +158,7 @@ import kotlinx.coroutines.*
          if(!consent){
             Options(t("Mode","الوضع"),modes,mode){
                 mode=it
-                replace=false
+                target=0
                 if(it==3)keys.firstOrNull{key->key.plan}?.let{key->selected=key.id}
             }
             Options(t("Language","اللغة"),langs,language){language=it}
@@ -180,21 +183,43 @@ import kotlinx.coroutines.*
          if(smart){
             Text(t("ChatGPT plan for all pending notes. No Qwen or API fallback.","اشتراك ChatGPT لكل المسودات المطلوبة دون Qwen أو تحويل إلى API."))
             if(account?.plan!=true)Text(t("Connect and select ChatGPT.","اربط حساب ChatGPT واختره."))
+            if(!consent){
+                Setting(t("Group up to four slides","تجميع حتى أربع شرائح في الطلب"),grouped){grouped=it}
+                if(canStream)Setting(t("Write notes during transcription","بدء الصياغة أثناء التفريغ"),pipeline){pipeline=it}
+            }
+            if(grouped)Text(t("Malformed groups retry as individual slides and can use extra quota.",
+              "إذا تعذّر مطابقة الرد، تُعاد المجموعة كطلبات فردية وقد تُستهلك حصة إضافية."))
+            if(canStream && pipeline)Text(t("Only finished intervals are sent while Whisper continues.",
+              "تُرسل نصوص المقاطع المكتملة أثناء متابعة التفريغ محلياً."))
             if(before && project.voice!="off"){
-                if(!consent)Row{
+                if(!consent && c.qualitySpeech())Row{
                     Checkbox(fast,{fast=it})
                     Text(t("Fast local speech · Whisper Base (may miss terms)","تفريغ محلي سريع · Whisper Base (قد يخطئ بالمصطلحات)"))
                 }else Text(if(fast)"Whisper Base" else if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
             }else Text(if(before)t("Speech is off. Slides only.","الصوت معطّل. الشرائح فقط.") else
                 t("Uses existing text. No new transcription.","يستخدم النص الموجود دون إعادة التفريغ."))
-            if(!before && !consent)Row{
-                Checkbox(replace,{replace=it})
-                Text(t("Also replace unapproved drafts after successful replies","استبدال المسودات غير المعتمدة أيضاً بعد نجاح الرد"))
+            if(!before){
+                val targets=listOf(t("Missing only","الناقص فقط"),t("Missing + problem drafts","الناقص والمسودات المتعثّرة"),t("All unapproved","كل غير المعتمد"))
+                if(!consent)Options(t("Slides","الشرائح"),targets,target){target=it}
+                else Text(targets[target])
+                val estimate by produceState<Pair<Int,Int>?>(null,project.id,target,grouped){
+                    value=null
+                    value=withContext(Dispatchers.IO){
+                        val items=smartItems(Library.of(c).timeline(project.id),NoteScope.entries[target])
+                        items.size to estimatedRequests(items,grouped)
+                    }
+                }
+                estimate?.let{(n,calls)->
+                    Text(t("$n slides · about $calls requests","$n شريحة · حوالي $calls طلب"))
+                    if(n==0)Text(t("Use PDF + AI drafts for saved notes.","للمسودات الموجودة اختر تصدير المسودات المحفوظة."))
+                }
             }
          }
          if(!smart && mode!=1)Text(local?.label?:t("Install Qwen from Models first.","ثبّت Qwen أولاً من النماذج."))
          if(mode==2)Text(t("Online for low OCR confidence, warnings or conflicting sources. Other slides use local Qwen.","الإنترنت للقراءة الضعيفة أو التحذيرات أو تعارض النصوص. البقية محلياً عبر Qwen."))
-         if(smart && replace)Text(t("All unapproved drafts will be rewritten. This uses the plan again. Approved notes stay untouched.","ستُعاد كتابة كل المسودات غير المعتمدة وسيُستهلك الاشتراك مجدداً. تبقى المعتمدة محفوظة."))
+         if(smart && target==1)Text(t("Retries missing notes, raw source copies and notes with unsupported numbers. May replace unapproved work. Uses your plan.",
+            "يشمل الناقص والنص الخام والمسودات ذات الأرقام غير الموثّقة. قد تُستبدل مسودات غير معتمدة وتُستهلك حصة من الاشتراك."))
+         else if(smart && target==2)Text(t("All unapproved drafts will be rewritten. This uses the plan again. Approved notes stay untouched.","ستُعاد كتابة كل المسودات غير المعتمدة وسيُستهلك الاشتراك مجدداً. تبقى المعتمدة محفوظة."))
          else Text(t("Skips current drafts and approved slides. Pause between requests. Run again to continue missing drafts.",
             "يتجاوز المسودات الحالية والشرائح المعتمدة. التوقف بين الطلبات. أعد التشغيل لاستكمال الناقص."))
          if(online){
@@ -209,8 +234,10 @@ import kotlinx.coroutines.*
            else{
               val intent=Intent(c,Processor::class.java).setAction(if(before)"extractBatch" else "batch")
                 .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid","smart")[mode])
+                .putExtra("overlapSpeech",smart && canStream && pipeline)
+                .putExtra("grouped",smart && grouped)
                 .putExtra("fastSpeech",smart && before && fast)
-                .putExtra("replaceDrafts",smart && !before && replace)
+                .putExtra("noteScope",NoteScope.entries[target].name)
                 .putExtra("lang",listOf("source","ar","en","de")[language])
               if(online)intent.putExtra("account",selected).putExtra("model",model)
               try{c.startForegroundService(intent);open=false;started()}

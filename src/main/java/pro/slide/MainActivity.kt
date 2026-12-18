@@ -356,12 +356,17 @@ private fun Home(language:()->Unit){
         val readyDrafts=remember(slides){slides.filterNot{it.hidden || it.draft.isBlank()}
            .map{it.withRepeats(slides)}.filter{it.currentDraft().isNotBlank()}}
         val reviewed=readyDrafts.count{it.approved}
-        val usable=readyDrafts.count{!it.approved && review(it,it.exportDraft(),it.draftLanguage).added.isEmpty()}
+        val usable=readyDrafts.size-reviewed
         val total=slides.count{!it.hidden}
-        Text(t("Study PDF · $reviewed/$total reviewed · $usable unreviewed drafts available",
-          "ملف الدراسة · $reviewed من $total معتمدة · $usable مسودة متاحة"),style=MaterialTheme.typography.bodySmall)
-        if(usable>0)Text(t("Choose PDF + AI drafts to include marked drafts. Other pages use transcript excerpts.",
-          "اختر تصدير المسودات لإدراجها مع تمييزها. لبقية الصفحات تُستخدم مقتطفات التفريغ."),style=MaterialTheme.typography.bodySmall)
+        Text(t("$reviewed reviewed · $usable drafts · ${total-readyDrafts.size} without notes",
+          "$reviewed معتمدة · $usable مسودة · ${total-readyDrafts.size} بلا صياغة"),style=MaterialTheme.typography.bodySmall)
+        if(usable>0){
+           Button({requestFile(Format.DRAFTS)},Modifier.fillMaxWidth()){
+              Text(t("PDF + AI drafts · use saved notes","تصدير المسودات المحفوظة · PDF"))
+           }
+           Text(t("Offline export. Check flagged notes. Lines with unsupported numbers are hidden. PDF + Notes excludes drafts.",
+             "التصدير محلي. راجع التحذيرات. تُحجب أسطر الأرقام غير الموثّقة. خيار PDF + Notes يستثني المسودات."),style=MaterialTheme.typography.bodySmall)
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
            ExportMenu(Format.entries.filter{
               when{

@@ -317,15 +317,32 @@ class Processor:Service(){
            if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
               val large=qualitySpeech() && !fastPlanSpeech(i?.getStringExtra("batch"),i?.getBooleanExtra("fastSpeech",false)==true)
-              stage("speech-"+(if(large)"small" else "base")+"-"+ready.voice){ speech(this@Processor,ready,db,{!pause},large){status->
-                 label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
-              } }
-              val incomplete=db.timeline(id).any{!it.spoken}
-              db.save(ready.copy(state=when {
-                incomplete->"Audio paused"
-                label=="No speech detected"->label
-                else->"Complete"
-              }))
+              val pipeline=BuildConfig.ASSISTED && i?.action=="extractBatch" &&
+                  i.getStringExtra("batch")=="smart" && i.getBooleanExtra("overlapSpeech",false) &&
+                  !ready.live && !ready.photos
+              coroutineScope {
+                  val feed=if(pipeline)SmartFeed() else null
+                  val online=feed?.let{queue->async(Dispatchers.IO){
+                      smartNotes(ready,db,requireNotNull(i),coroutineContext,queue){nm.notify(23,notification(it))}
+                  }}
+                  var complete=false
+                  try{
+                      stage("speech-"+(if(large)"small" else "base")+"-"+ready.voice){
+                          speech(this@Processor,ready,db,{!pause},large,feed){status->
+                              label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
+                          }
+                      }
+                      complete=!pause && db.timeline(id).none{!it.spoken}
+                  }finally{feed?.close(complete)}
+                  val outcome=online?.await()
+                  db.save(ready.copy(state=when {
+                      !complete->"Audio paused"
+                      outcome!=null->outcome
+                      label=="No speech detected"->label
+                      else->"Complete"
+                  }))
+              }
+              if(pipeline)return@launch
            }
            if(i?.action=="extractBatch" && !pause){
               val complete=db.project(id)?:return@launch

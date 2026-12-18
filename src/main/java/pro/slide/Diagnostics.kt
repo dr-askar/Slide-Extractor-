@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun Context.metricsFile(id:Long)=File(folder(id),"performance.csv")
 
 internal object Metrics {
- const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns
+ const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens"
  private val active=ThreadLocal<Run>()
  internal class Run(val name:String,val power:PowerManager){
     val timing=SpeechTiming()
@@ -28,6 +28,11 @@ internal object Metrics {
     val elapsed=SystemClock.elapsedRealtime()
     val cpu=Process.getElapsedCpuTime()
     var models=0L
+    var networkMs=0L
+    var draftsSaved=0L
+    var usageReports=0L
+    var inputTokens=0L
+    var outputTokens=0L
     var ocr=0L
     var frames=0L
     var ocrMs=0L
@@ -47,6 +52,11 @@ internal object Metrics {
     r.timing.add(mode,r.mode(),changes!=SpeechTiming.changes,samples,SystemClock.elapsedRealtime()-start,threads)
  }
  fun frame(){active.get()?.let{it.frames++}}
+ fun savedDraft(){active.get()?.let{it.draftsSaved++}}
+ fun requestTime(ms:Long){active.get()?.let{it.networkMs+=ms}}
+ fun usage(input:Long,output:Long){
+    active.get()?.let{it.usageReports++;it.inputTokens+=input;it.outputTokens+=output}
+ }
  fun model(){active.get()?.let{it.models++}}
  fun <T> ocr(read:()->T):T{
     val r=active.get()?:return read()
@@ -86,19 +96,29 @@ internal object Metrics {
           val device=(Build.MANUFACTURER+" "+Build.MODEL).filter{it.isLetterOrDigit() || it in " ._-"}.trim().trimStart('-')
           val build=BuildConfig.VERSION_NAME+"-"+BuildConfig.BUILD_TYPE
           val row=listOf(r.name,r.start,wall,cpu,r.pss,r.models,r.ocr,r.frames,r.heat,delta,build,device,r.ocrMs,outcome)+r.timing.fields(wall-(SystemClock.uptimeMillis()-r.uptime))
-          val file=c.metricsFile(id)
-          if(file.exists() && file.useLines{it.firstOrNull()}==header.substringBefore(",threads,")){
-             val temp=File(file.parentFile,"metrics.tmp")
-             temp.bufferedWriter().use{out->
-                out.appendLine(header)
-                file.useLines{lines->lines.drop(1).forEach{out.appendLine(it+",".repeat(10))}}
-             }
-             check(temp.renameTo(file))
-          }
-          file.appendText((if(file.length()==0L)header+"\n" else "")+row.joinToString(",")+"\n")
+          val report=listOf(r.networkMs,r.draftsSaved,r.usageReports,
+              r.inputTokens.takeIf{r.usageReports>0},r.outputTokens.takeIf{r.usageReports>0})
+          append(c.metricsFile(id),(row+report).joinToString(","){it?.toString().orEmpty()})
        }
     }
  }
+ @Synchronized internal fun append(file:File,line:String){
+    if(file.length()>0){
+        val first=file.useLines{it.firstOrNull()}.orEmpty()
+        if(first!=header){
+            require(first.isNotEmpty() && header.startsWith("$first,"))
+            val pad=",".repeat(header.count{it==','}-first.count{it==','})
+            val temp=File(file.parentFile,"metrics.tmp")
+            temp.bufferedWriter().use{out->
+                out.appendLine(header)
+                file.useLines{lines->lines.drop(1).forEach{out.appendLine(it+pad)}}
+            }
+            check(temp.renameTo(file))
+        }
+    }
+    file.appendText((if(file.length()==0L)header+"\n" else "")+line+"\n")
+ }
+
 }
 
 @Composable internal fun Diagnostics(p:Project){
@@ -122,16 +142,34 @@ internal object Metrics {
  if(show){
     var last by remember{mutableStateOf<String?>(null)}
     var probe by remember{mutableStateOf<List<String>?>(null)}
+    var smart by remember{mutableStateOf<List<String>?>(null)}
     var speech by remember{mutableStateOf<List<String>?>(null)}
     LaunchedEffect(id){
        val rows=withContext(Dispatchers.IO){runCatching{c.metricsFile(id).readLines().drop(1)}.getOrDefault(emptyList())}
        last=rows.lastOrNull()
+       smart=rows.lastOrNull{it.startsWith("pipeline-smart,") || it.startsWith("rewrite-smart,")}?.split(",")
        probe=rows.lastOrNull{it.startsWith("probe-")}?.split(",")
        speech=rows.lastOrNull{it.startsWith("speech-") && it.split(",").getOrNull(14) in listOf("1","2")}?.split(",")
     }
     AlertDialog(onDismissRequest={show=false},title={Text(t("Stage timings","زمن المعالجة"))},
       text={
         Column(Modifier.verticalScroll(rememberScrollState())){
+        smart?.let{data->
+            val calls=data.getOrNull(5)
+            val reports=data.getOrNull(26)?.toIntOrNull()?:0
+            val elapsed=data.getOrNull(2)?.toLongOrNull()?:0L
+            Text("ChatGPT · "+stamp(elapsed))
+            if(data.first()=="pipeline-smart")Text(t("Includes time waiting for Whisper. Do not add these times.","يشمل انتظار التفريغ. لا تجمع الزمنين."))
+            Text(t("Requests","الطلبات")+" · "+calls)
+            if(!data.getOrNull(25).isNullOrEmpty()){
+                Text(t("Drafts saved","المسودات المحفوظة")+" · "+data[25])
+                Text(t("Request time","زمن الطلبات")+" · "+stamp(data[24].toLongOrNull()?:0L))
+            }
+            if(reports>0)Text(t("Tokens in / out","توكنات الإدخال والإخراج")+" · "+data.getOrNull(27)+" / "+data.getOrNull(28)+
+               "  ("+reports+"/"+calls+")")
+            else Text(t("Token counts unavailable","عداد التوكنات غير متاح"))
+            HorizontalDivider()
+        }
         if((!p.live && !p.photos) || p.soundUri.isNotBlank()){
            Text(t("Stay here until prompted, then open another app within 60 seconds. Keep the screen on until the notification disappears. The same audio is tested twice after warm-up. Your notes stay unchanged.",
               "ابقَ هنا حتى تظهر رسالة التبديل، ثم افتح تطبيقاً آخر خلال دقيقة. اترك الشاشة شغالة حتى يختفي الإشعار. نختبر نفس الصوت مرتين بعد الإحماء دون تعديل ملاحظاتك."))

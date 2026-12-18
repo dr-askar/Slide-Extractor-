@@ -34,7 +34,7 @@ private fun call(url:String,body:String?=null,token:String="",encoded:Boolean=fa
         val status=conn.responseCode
         if(status !in 200..299)throw ServiceError(status)
         return conn.inputStream.bufferedReader().use{reader->
-            if(stream)readPlan(reader.lineSequence()) else buildString{
+            if(stream)readPlan(reader.lineSequence(),Metrics::usage) else buildString{
                 val buf=CharArray(4096)
                 while(true){
                     val n=reader.read(buf)
@@ -75,9 +75,9 @@ internal fun removeKey(c:Context,k:Credential):Boolean{
     return revoked
 }
 internal fun catalog(c:Context,id:String)=modelList(call("$resource/models",token=currentKey(c,id).secret))
-internal fun planAnswer(key:Credential,model:String,language:String,text:String):String{
+internal fun planAnswer(key:Credential,model:String,language:String,text:String,multiple:Boolean=false):String{
     require(key.plan && authorizedScope(key.scope))
-    return call("$resource/responses",planBody(model,language,text),key.secret,stream=true)
+    return call("$resource/responses",planBody(model,language,text,multiple),key.secret,stream=true)
 }
 private suspend fun callback(server:ServerSocket,state:String):Uri{
     val end=SystemClock.elapsedRealtime()+180000
