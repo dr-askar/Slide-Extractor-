@@ -8,11 +8,14 @@ import kotlinx.coroutines.*
 
 internal class ServiceError(val status:Int):IOException()
 internal suspend fun requestStudy(query:StudyQuery,token:String):StudyReply=withContext(Dispatchers.IO){
+    requestStudyBlocking(query,token,coroutineContext)
+}
+internal fun requestStudyBlocking(query:StudyQuery,token:String,coroutineContext:kotlin.coroutines.CoroutineContext):StudyReply{
     check(BuildConfig.ASSISTED && token.isNotBlank() && token.all{it.code in 33..126})
     val bytes=query.payload().toByteArray()
     coroutineContext.ensureActive()
     val conn=URL(query.provider.endpoint).openConnection() as HttpsURLConnection
-    try{
+    return try{
         conn.instanceFollowRedirects=false
         conn.useCaches=false
         conn.connectTimeout=15000

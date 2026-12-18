@@ -7,6 +7,19 @@ import java.security.interfaces.RSAPublicKey
 import kotlinx.serialization.json.*
 
 class PlanTest {
+ @Test fun smartRouting(){
+    assertTrue(fastPlanSpeech("smart",true))
+    assertFalse(fastPlanSpeech("smart",false))
+    assertFalse(fastPlanSpeech("hybrid",true))
+    val source=Slide(project=1,time=0,path="",transcript="source")
+    val draft=source.copy(draft="existing notes",sourceKey=source.sourceId())
+    assertTrue(batchEligible(source))
+    assertFalse(batchEligible(draft))
+    assertTrue(batchEligible(draft,true))
+    assertFalse(batchEligible(draft.copy(approved=true),true))
+    assertFalse(batchEligible(draft.copy(hidden=true),true))
+    assertFalse(batchEligible(source.copy(transcript=""),true))
+ }
  @Test fun proofAndScope(){
     assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
     assertFalse(authorizedScope("openid email"))

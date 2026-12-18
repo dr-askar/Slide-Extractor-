@@ -316,7 +316,8 @@ class Processor:Service(){
            val ready=db.project(id)?:return@launch
            if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
-              stage("speech-"+(if(qualitySpeech())"small" else "base")+"-"+ready.voice){ speech(this@Processor,ready,db,{!pause}){status->
+              val large=qualitySpeech() && !fastPlanSpeech(i?.getStringExtra("batch"),i?.getBooleanExtra("fastSpeech",false)==true)
+              stage("speech-"+(if(large)"small" else "base")+"-"+ready.voice){ speech(this@Processor,ready,db,{!pause},large){status->
                  label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
               } }
               val incomplete=db.timeline(id).any{!it.spoken}

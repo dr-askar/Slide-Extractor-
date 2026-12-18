@@ -114,6 +114,9 @@ import kotlinx.coroutines.*
     var keys by remember{mutableStateOf(emptyList<Credential>())}
     var selected by remember{mutableStateOf("")}
     var mode by remember{mutableIntStateOf(0)}
+    var replace by remember{mutableStateOf(false)}
+    var fast by remember{mutableStateOf(true)}
+    val smart=mode==3
     var language by remember{mutableIntStateOf(0)}
     var model by remember{mutableStateOf("")}
     var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
@@ -141,16 +144,20 @@ import kotlinx.coroutines.*
             }else model=Provider.valueOf(account.kind).defaultModel
         }
     }
-    val modes=listOf(t("Local Qwen","محلي Qwen"),t("Online","عبر الإنترنت"),t("Hybrid","هجين"))
+    val modes=listOf(t("Local Qwen","محلي Qwen"),t("Online","عبر الإنترنت"),t("Hybrid · Qwen","هجين · Qwen"),t("Smart · ChatGPT","ذكي · ChatGPT"))
     val langs=listOf(t("Source","الأصلية"),"العربية","English","Deutsch")
-    val valid=(mode==1 || local!=null) && (!online || (account!=null && !loading && !failure &&
+    val valid=(!smart || account?.plan==true) && (smart || mode==1 || local!=null) && (!online || (account!=null && !loading && !failure &&
         model.matches(Regex("[A-Za-z0-9._:/-]{1,120}")) && (!account.plan || models.any{it.first==model})))
     val scroll=rememberScrollState()
     LaunchedEffect(consent){scroll.scrollTo(0)}
     AlertDialog(onDismissRequest={open=false},title={Text(if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
        text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)){
          if(!consent){
-            Options(t("Mode","الوضع"),modes,mode){mode=it}
+            Options(t("Mode","الوضع"),modes,mode){
+                mode=it
+                replace=false
+                if(it==3)keys.firstOrNull{key->key.plan}?.let{key->selected=key.id}
+            }
             Options(t("Language","اللغة"),langs,language){language=it}
             if(online){
                 AccountSettings{reload++}
@@ -170,9 +177,25 @@ import kotlinx.coroutines.*
             Text(modes[mode]+" · "+langs[language])
             if(online)Text(account?.kind+" · "+account?.name+"\n"+model)
          }
-         if(mode!=1)Text(local?.label?:t("Install Qwen from Models first.","ثبّت Qwen أولاً من النماذج."))
+         if(smart){
+            Text(t("ChatGPT plan for all pending notes. No Qwen or API fallback.","اشتراك ChatGPT لكل المسودات المطلوبة دون Qwen أو تحويل إلى API."))
+            if(account?.plan!=true)Text(t("Connect and select ChatGPT.","اربط حساب ChatGPT واختره."))
+            if(before && project.voice!="off"){
+                if(!consent)Row{
+                    Checkbox(fast,{fast=it})
+                    Text(t("Fast local speech · Whisper Base (may miss terms)","تفريغ محلي سريع · Whisper Base (قد يخطئ بالمصطلحات)"))
+                }else Text(if(fast)"Whisper Base" else if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
+            }else Text(if(before)t("Speech is off. Slides only.","الصوت معطّل. الشرائح فقط.") else
+                t("Uses existing text. No new transcription.","يستخدم النص الموجود دون إعادة التفريغ."))
+            if(!before && !consent)Row{
+                Checkbox(replace,{replace=it})
+                Text(t("Also replace unapproved drafts after successful replies","استبدال المسودات غير المعتمدة أيضاً بعد نجاح الرد"))
+            }
+         }
+         if(!smart && mode!=1)Text(local?.label?:t("Install Qwen from Models first.","ثبّت Qwen أولاً من النماذج."))
          if(mode==2)Text(t("Online for low OCR confidence, warnings or conflicting sources. Other slides use local Qwen.","الإنترنت للقراءة الضعيفة أو التحذيرات أو تعارض النصوص. البقية محلياً عبر Qwen."))
-         Text(t("Skips current drafts and approved slides. Pause between requests. Run again to continue missing drafts.",
+         if(smart && replace)Text(t("All unapproved drafts will be rewritten. This uses the plan again. Approved notes stay untouched.","ستُعاد كتابة كل المسودات غير المعتمدة وسيُستهلك الاشتراك مجدداً. تبقى المعتمدة محفوظة."))
+         else Text(t("Skips current drafts and approved slides. Pause between requests. Run again to continue missing drafts.",
             "يتجاوز المسودات الحالية والشرائح المعتمدة. التوقف بين الطلبات. أعد التشغيل لاستكمال الناقص."))
          if(online){
             Text(t("One consent covers all eligible slides, including new ones extracted in this run. OCR and speech text including repeat visits go to the selected provider. Long slides may require several requests. No video, audio or images.",
@@ -185,7 +208,9 @@ import kotlinx.coroutines.*
            if(!consent)consent=true
            else{
               val intent=Intent(c,Processor::class.java).setAction(if(before)"extractBatch" else "batch")
-                .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid")[mode])
+                .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid","smart")[mode])
+                .putExtra("fastSpeech",smart && before && fast)
+                .putExtra("replaceDrafts",smart && !before && replace)
                 .putExtra("lang",listOf("source","ar","en","de")[language])
               if(online)intent.putExtra("account",selected).putExtra("model",model)
               try{c.startForegroundService(intent);open=false;started()}

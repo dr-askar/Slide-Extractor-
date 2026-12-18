@@ -130,7 +130,7 @@ fun chapterStarts(list:List<Slide>,builds:List<Long>):List<Long>{
  }
 }
 
-fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit){
+fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.qualitySpeech(),progress:(String)->Unit){
  val intervals=speechIntervals(db.timeline(p.id))
  val list=intervals.map{it.first()}
  if(list.isEmpty())return
@@ -154,7 +154,6 @@ fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,progress:(String)->Unit
     }
     return !interrupted
  }
- val large=c.qualitySpeech()
  val model=if(large)"Whisper Small" else "Whisper Base"
  val profile="$model/${p.voice}/$from/${p.offsetMs}/${p.speed}"
  val cached=db.slices(p.id).takeIf{it.all{s->s.profile==profile}}.orEmpty()
