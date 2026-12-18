@@ -122,6 +122,7 @@ import kotlin.math.*
    val combined=remember(s,all){s.withRepeats(all)}
    if(play && p.screen)Movie(p.copy(uri=p.soundUri),s.time+p.offsetMs)
    else if(play)Movie(p,s.time)else StudyPane(combined)
+   if(BuildConfig.ASSISTED)StudyAssistant(combined)
    DraftNote(p,combined,!busy && Processor.running.collectAsState().value==null){updated->
       edit{db.write(s.copy(draft=updated.draft,approved=updated.approved,note=note))}
    }

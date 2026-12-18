@@ -1,5 +1,8 @@
-# SlideExtract Study 0.6.0-p2
+# SlideExtract Study 0.6.0-p5
 
+[Optional study assistant and privacy](docs/ASSISTANT.md) · [Background tests](docs/BACKGROUND.md)
+
+للمساعدة عبر الإنترنت اختر نسخة Assisted، ثم افتح شريحة واختر مساعد الدراسة. راجع النص قبل كل إرسال. تبقى نسخة Offline دون صلاحية إنترنت.
 [Phase 0 diagnostics and baseline](docs/PHASE0.md) · [Engineering plan](docs/PLAN.md)
 
 نسخة تجريبية بتفريغ مستقل عن توقيت الشرائح. اختر لغة الشرح، ثم صدّر PDF + Notes مباشرة إذا لم تحتج الصياغة. خيار الويبينار للكاميرا المنفصلة فقط. راجع [تفاصيل الاختبار](docs/CONTINUOUS.md).
@@ -42,7 +45,7 @@ Install a matching signed APK over 0.5 without uninstalling it. Use **Models →
 | [Qwen3 1.7B](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf?download=true) | 1,107,409,472 | `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897` |
 | [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf?download=true) | 1,280,835,840 | `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223` |
 
-Files can be transferred offline or downloaded in an external browser. The APK has no Internet permission. Each import reserves space for the private copy and allows a safety margin. Keep 1.25 GB or 1.40 GB free respectively after downloading. The rounded browser size does not establish completeness. The importer detects both packs from their actual bytes and digest, independent of the file name. A truncated stream that was reported complete is re-opened once via a file descriptor. If that still fails, compare the read and expected byte counts in the dialog or use the other picker. A different checksum at exactly the expected size requires a fresh verified copy. No failed import replaces a working model.
+Files can be transferred offline or downloaded in an external browser. The default offline APK has no Internet permission. Each import reserves space for the private copy and allows a safety margin. Keep 1.25 GB or 1.40 GB free respectively after downloading. The rounded browser size does not establish completeness. The importer detects both packs from their actual bytes and digest, independent of the file name. A truncated stream that was reported complete is re-opened once via a file descriptor. If that still fails, compare the read and expected byte counts in the dialog or use the other picker. A different checksum at exactly the expected size requires a fresh verified copy. No failed import replaces a working model.
 
 Finish OCR and speech first. **Draft a note** handles one slide, **Draft lecture notes** skips existing current drafts and hidden slides. The input combines OCR and timestamp-aligned speech, including additional occurrences of a repeated slide. When only one source is available, the model receives a single passage. A check for phrases that imply a missing source or introduce a patient can restore that passage verbatim, even when a different output language was requested. Pick Arabic, German, English or automatic. CPU generation uses llama.cpp v1.1.1 with memory mapping and a 2048-token window. Long sources are split into sections. Start with one slide on a phone. An initial available RAM check, battery and heat checks may pause work. Restart the batch to pick up completed slides. The real cost in time and memory depends on hardware.
 
@@ -103,7 +106,7 @@ bash prepare.sh
 gradle testDebugUnitTest assembleDebug
 ```
 
-The preparation script fetches six tessdata 4.1.0 models, the sherpa-onnx AAR and the Whisper model bundle during **build**, checks SHA-256 and copies DejaVu Sans. Set SLIDE_FONT to override the local TTF path. Dependencies and models require internet on the build machine once. The APK contains all required models. Whisper Small and both Qwen writing models are optional. No INTERNET permission. No analytics, cloud OCR or microphone recording. The Room database, images and OCR files use the app's no-backup directory. Exports and external players are controlled by the user. The debug build is for testing. Use your own private signing key for distribution and updates.
+The preparation script fetches six tessdata 4.1.0 models, the sherpa-onnx AAR and the Whisper model bundle during **build**, checks SHA-256 and copies DejaVu Sans. Set SLIDE_FONT to override the local TTF path. Dependencies and models require internet on the build machine once. The APK contains all required models. Whisper Small and both Qwen writing models are optional. Only the optional assisted build includes INTERNET. No analytics, cloud OCR or microphone recording. The Room database, images and OCR files use the app's no-backup directory. Exports and external players are controlled by the user. The debug build is for testing. Use your own private signing key for distribution and updates.
 
 Output is build/outputs/apk/debug/SlideExtract-debug.apk. For a device test install ffmpeg with drawtext and libx264, then run
 

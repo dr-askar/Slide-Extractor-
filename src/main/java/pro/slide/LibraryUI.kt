@@ -121,7 +121,7 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
                       Box(Modifier.size(7.dp).background(mint,CircleShape))
-                      Text(t("On device","المعالجة على جهازك")+"  ·  v"+BuildConfig.VERSION_NAME,color=mint,style=MaterialTheme.typography.labelMedium)
+                      Text((if(BuildConfig.ASSISTED)t("Local · optional AI","محلي · مساعد اختياري") else t("On device","المعالجة على جهازك"))+"  ·  v"+BuildConfig.VERSION_NAME,color=mint,style=MaterialTheme.typography.labelMedium)
                    }
                    Text(t("Import video","اختيار فيديو"),fontWeight=FontWeight.Bold,fontSize=24.sp,lineHeight=30.sp)
                    Text(t("Slides, transcript and notes","شرائح وتفريغ وملاحظات"),color=Color(0xFFDAE9E9),style=MaterialTheme.typography.bodyMedium)
