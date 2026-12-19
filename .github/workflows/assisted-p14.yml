@@ -1,7 +1,7 @@
-name: Assisted phone test
+name: Assisted unsigned release
 on:
   push:
-    branches: ['testing/0.6.0-p16']
+    branches: ['release/assisted', 'testing/0.6.0-p*']
 permissions:
   contents: read
 jobs:
@@ -17,10 +17,10 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: bash prepare.sh
-      - run: gradle -PisolatedTrial -Passisted -Pphone -PexistingTestKey testDebugUnitTest assembleRelease
+      - run: gradle -Passisted -Pphone testDebugUnitTest assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: SlideExtract-0.6.0-p16-Assisted
-          path: build/outputs/apk/release/*.apk
+          name: SlideExtract-Assisted-unsigned
+          path: build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7

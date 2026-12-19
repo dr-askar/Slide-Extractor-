@@ -1,0 +1,4 @@
+# Stable assisted APK
+Build from release/assisted with `gradle -Passisted -Pphone testDebugUnitTest assembleRelease` after prepare.sh. Keep the application ID pro.slide.extract.notebook.stable and increment versionCode for every release after 27. The CI artifact is unsigned. Never distribute it directly.
+
+On the trusted signing host set ANDROID_BUILD_TOOLS and SLIDE_SIGN_DIR. Run `bash tools/sign-assisted.sh unsigned.apk output.apk previous-stable.apk`. Only the first release at code 27 omits the third argument. This verifies the previous certificate and version before signing, then checks the result. Never replace the key or use CI debug credentials. The PKCS12 backup and password must be kept private, separately, outside Git. Trial builds 14–16 use other IDs and cannot be upgraded by this signing key.

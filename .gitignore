@@ -20,3 +20,8 @@ src/androidTest/assets/ci-emulator
 vendor/
 src/main/assets/llama-LICENSE
 src/androidTest/assets/*.gguf
+
+.signing/
+*.p12
+*.pfx
+SlideExtract-Recovery.txt
