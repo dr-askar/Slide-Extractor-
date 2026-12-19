@@ -227,7 +227,7 @@ class Processor:Service(){
       if(liveMode) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else if(Build.VERSION.SDK_INT>=35)
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
    val restart=canReplay(i?.action,liveMode)
-   captureAudio.value="Audio …";running.value=id; pause=false
+   captureAudio.value=if(liveMode)"…" else "";running.value=id; pause=false
    scope.launch {
       val lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"slide:decode")
       lock.setReferenceCounted(false)
@@ -306,7 +306,7 @@ class Processor:Service(){
                      try{process(p,db,consent)}finally{listener?.close()}
                  }
                  val captured=db.project(id)?:return@launch
-                 if(captured.live && (captured.ocr && db.pendingOcr(id)>0 || autoAudio)){
+                 if(captured.live && (captured.ocr && db.pendingOcr(id)>0 || autoAudio || captured.lightZoom)){
                     val readSlides=captured.ocr && db.pendingOcr(id)>0
                     liveMode=false
                     pause=false
@@ -326,6 +326,9 @@ class Processor:Service(){
               }
            }
            val ready=db.project(id)?:return@launch
+           if(ready.lightZoom && !pause && ready.state=="Complete"){
+               finishCc(this@Processor,ready,db)
+           }
            val recorded=autoAudio && recording(ready).length()>=8000 && db.timeline(id).isNotEmpty()
            if(autoAudio && !recorded && recording(ready).length()<8000){
                db.save(ready.copy(state="No audio · لم يصل صوت، اربط تسجيلاً"))
@@ -350,6 +353,9 @@ class Processor:Service(){
                       }
                       complete=!pause && db.timeline(id).none{!it.spoken}
                   }finally{feed?.close(complete)}
+                  if(complete && ready.screen && canReleaseAudio(ready,temporaryAudio(ready).exists(),db.timeline(id))){
+                      if(recording(ready).delete())temporaryAudio(ready).delete()
+                  }
                   val outcome=online?.await()
                   db.save(ready.copy(state=when {
                       !complete->"Audio paused"
@@ -491,7 +497,7 @@ class Processor:Service(){
          tail=ms
          if(SystemClock.elapsedRealtime()-lastProgress>1000){
            lastProgress=SystemClock.elapsedRealtime()
-           val label=if(p.live)"Screen · "+stamp(ms)+(if(p.playbackPackage!=null)" · "+captureAudio.value else "") else stamp(ms)+" / "+stamp(p.duration)
+           val label=if(p.live)"Screen · "+stamp(ms)+(if(p.playbackPackage!=null || p.lightZoom)" · "+captureAudio.value else "") else stamp(ms)+" / "+stamp(p.duration)
            db.save(saved.copy(state=label))
            nm.notify(23,notification(label))
          }
@@ -502,7 +508,7 @@ class Processor:Service(){
       else decode(this,p,::keep,accept)
       finish()
       if(p.live){
-         if(p.screen && prior==null && tail>0 && (recording(p).length()>=8000 || stripFiles(p).isNotEmpty())){
+         if(p.screen && prior==null && tail>0 && (recording(p).length()>=8000 || ccLog(p).length()>0 || stripFiles(p).isNotEmpty())){
             audioSections(this,saved.copy(duration=tail,audioOnly=true,ocr=false),db)
             return
          }

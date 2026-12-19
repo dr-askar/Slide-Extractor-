@@ -96,7 +96,8 @@ fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer):
      try{
        val start=youtubeLink(p.uri)?.start?:0L
        val begin=SystemClock.elapsedRealtime()+3500L
-       val captions=if(p.screen && p.captions)CaptionStrips(c,p) else null
+       val cc=if(p.lightZoom)LiveCc(c,p) else null
+       val captions=if(p.screen && p.captions && !p.lightZoom)CaptionStrips(c,p) else null
        val audio=p.playbackPackage?.let{Playback(c,p,projection,it,begin)}
        try{
          var next=begin;var checkSize=0L
@@ -128,7 +129,7 @@ fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer):
             val frame=latest
             if(frame==null){Thread.sleep(90);continue}
             val at=start+((now-begin)*p.speed).toLong()
-            if(image!=null)captions?.offer(frame,at)
+            if(image!=null){captions?.offer(frame,at);cc?.offer(frame,at)}
             next=now+consume(at){limit->
                val scale=min(1f,limit.toFloat()/max(frame.width,frame.height))
                if(scale>=1)frame.copy(Bitmap.Config.ARGB_8888,false)
@@ -137,7 +138,7 @@ fun capture(c:Context,grant:Intent,p:Project,keep:()->Boolean,consume:Consumer):
             }
          }
          return start+((SystemClock.elapsedRealtime()-begin).coerceAtLeast(0)*p.speed).toLong()
-       }finally{audio?.close()}
+       }finally{audio?.close();cc?.close()}
      }finally{display.release()}
    }finally{latest?.recycle();reader.close()}
  }finally{projection.unregisterCallback(callback);projection.stop()}

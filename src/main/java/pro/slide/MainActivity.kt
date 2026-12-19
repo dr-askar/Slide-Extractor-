@@ -87,6 +87,7 @@ private fun Home(language:()->Unit){
  var importing by remember{mutableStateOf(false)}
  val initial=remember{(c as Activity).intent.takeIf{it.action==Intent.ACTION_SEND}?.getStringExtra(Intent.EXTRA_TEXT)}
  val permissionForCapture=rememberLauncherForActivityResult(RequestPermission()){ }
+ var lite by rememberSaveable{mutableStateOf(false)}
  var showScreen by rememberSaveable{mutableStateOf(false)}
  var showLink by rememberSaveable{mutableStateOf(initial!=null)}
  var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
@@ -163,7 +164,7 @@ private fun Home(language:()->Unit){
     if((showLink || showScreen) && Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
        permissionForCapture.launch(android.Manifest.permission.POST_NOTIFICATIONS)
  }
- if(showScreen)ScreenDialog(db,{showScreen=false}){project->id=project;showScreen=false}
+ if(showScreen)ScreenDialog(db,lite,{showScreen=false}){project->id=project;showScreen=false}
  if(showLink)AlertDialog(onDismissRequest={showLink=false},title={Text("YouTube")},text={
    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
      OutlinedTextField(link,{link=it.take(8192)},label={Text(t("Lecture link","رابط المحاضرة"))},
@@ -211,7 +212,7 @@ private fun Home(language:()->Unit){
    }
    if(p!=null)key(id){Studio(p,db,active){id=-1}} else {
       LectureLibrary(projects,db,importing,!importing && active==null,
-        {choose("")},{showScreen=true},{showLink=true},{choose("",true)},{askPhotos=true}){id=it}
+        {choose("")},{lite=false;showScreen=true},{lite=true;showScreen=true},{showLink=true},{choose("",true)},{askPhotos=true}){id=it}
    }
  }
 }
@@ -442,7 +443,7 @@ private fun Home(language:()->Unit){
         if(reading && p.live)Button({
            c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
         },enabled=active==null){Text(t("Finish reading slides","أكمل قراءة الشرائح"))}
-        if(!reading && p.screen && p.captions && slides.any{!it.hidden})
+        if(!reading && p.screen && p.captions && !p.lightZoom && slides.any{!it.hidden})
            CaptionTools(p,active==null)
         if(!reading && !missingAudio && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
           Button({
@@ -451,7 +452,7 @@ private fun Home(language:()->Unit){
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
-        if((moreTools || p.audioOnly || missingAudio) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
+        if((moreTools || p.audioOnly || (missingAudio && slides.none{it.spoken})) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
         if(p.live && !reading && active==null)SavePlayback(p)
         if(moreTools && !p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}

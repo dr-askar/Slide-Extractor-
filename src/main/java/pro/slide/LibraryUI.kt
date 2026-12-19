@@ -112,7 +112,7 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
 }
 
 @Composable fun LectureLibrary(projects:List<Project>,db:Store,importing:Boolean,free:Boolean,
-  video:()->Unit,screen:()->Unit,link:()->Unit,audio:()->Unit,photos:()->Unit,select:(Long)->Unit){
+  video:()->Unit,screen:()->Unit,zoom:()->Unit,link:()->Unit,audio:()->Unit,photos:()->Unit,select:(Long)->Unit){
   var sources by rememberSaveable{mutableStateOf(false)}
   Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
     LazyColumn(Modifier.widthIn(max=810.dp).fillMaxWidth(),contentPadding=PaddingValues(16.dp,4.dp,16.dp,24.dp),
@@ -132,6 +132,11 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
              }
           }
        }
+       item{FilledTonalButton(onClick=zoom,enabled=free,modifier=Modifier.fillMaxWidth()){
+          Glyph(Symbol.LIVE,teal,Modifier.size(21.dp))
+          Spacer(Modifier.width(10.dp))
+          Text(t("Zoom Lite · slides + captions","زوم خفيف · شرائح وترجمة"),fontWeight=FontWeight.Bold)
+       }}
        item{OutlinedButton({sources=!sources},Modifier.fillMaxWidth()){
           Text(if(sources)t("Hide sources  −","إخفاء المصادر  −") else t("Audio, YouTube, screen or images  +","صوت، يوتيوب، شاشة أو صور  +"))
        }}

@@ -60,29 +60,30 @@ private fun audioSources(c:Context):List<SourceApp>{
  }
 }
 
-@Composable fun ScreenDialog(db:Store,dismiss:()->Unit,opened:(Long)->Unit){
+@Composable fun ScreenDialog(db:Store,lite:Boolean,dismiss:()->Unit,opened:(Long)->Unit){
  val c=LocalContext.current
  val scope=rememberCoroutineScope()
  var title by rememberSaveable{mutableStateOf("")}
  var lang by rememberSaveable{mutableStateOf("eng+ara")}
  var audioChoice by rememberAudioChoice()
  var speech by rememberSaveable{mutableStateOf("auto")}
- var mode by rememberSaveable{mutableIntStateOf(0)}
+ var mode by rememberSaveable{mutableIntStateOf(if(lite)1 else 0)}
+ var temporary by rememberSaveable{mutableStateOf(true)}
  var pkg by rememberSaveable{mutableStateOf("")}
  var denied by rememberSaveable{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
- val fallback=t("Screen lecture","محاضرة مباشرة")
+ val fallback=if(lite)"Zoom" else t("Screen lecture","محاضرة مباشرة")
  val projection=rememberLauncherForActivityResult(StartActivityForResult()){res->
     val data=res.data
     if(res.resultCode==Activity.RESULT_OK && data!=null && Processor.running.value==null){
       val project=Project(uri=SCREEN_URI,title=title.trim().ifBlank{fallback+" · "+
         java.text.SimpleDateFormat("dd/MM HH:mm",java.util.Locale.getDefault()).format(java.util.Date())},
-        duration=0,state="Starting",language=lang,captions=mode==1,source=if(mode==2)pkg else "",
+        duration=0,state="Starting",language=lang,captions=mode==1,source=if(lite)LIGHT_ZOOM else if(mode==2)pkg else "",
         voice=if(mode==2)speech else "off")
       scope.launch{
         busy=true
         try{
-           withContext(Dispatchers.IO){db.save(project)}
+           withContext(Dispatchers.IO){db.save(project);if(mode==2 && temporary)c.temporaryAudio(project).createNewFile()}
            c.startForegroundService((if(mode==2)audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data).putExtra("finishAudio",true)))
            opened(project.id)
         }catch(e:Exception){
@@ -97,6 +98,18 @@ private fun audioSources(c:Context):List<SourceApp>{
  }
  val audio=rememberLauncherForActivityResult(RequestPermission()){ok->
     if(ok)askForWindow()else{mode=0;denied=true}
+ }
+ if(lite){
+    AlertDialog(onDismissRequest={if(!busy)dismiss()},
+       title={Text(t("Zoom Lite","زوم خفيف"))},
+       text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+          Text(t("Enable Show captions (CC) in Zoom. Keep captions in the bottom quarter, then share only the Zoom window.","فعّل إظهار الترجمة (CC) في زوم، وخلّيها بالربع السفلي من الشاشة. اختر نافذة زوم فقط عند المشاركة."))
+          Text(t("Saves slide images and text on this device. No audio or video recording. Without readable captions only slides are saved.","يحفظ صور الشرائح والنص على الجهاز دون تسجيل صوت أو فيديو. إذا لم تظهر ترجمة مقروءة تُحفظ الشرائح فقط."))
+          Text(t("Use with permission. Stop from the notification. Full screen sharing may capture other apps.","استخدمه بإذن. أوقف المشاركة من الإشعار. مشاركة الشاشة كاملة قد تلتقط تطبيقات أخرى."),style=MaterialTheme.typography.bodySmall)
+       }},
+       confirmButton={Button({askForWindow()},enabled=!busy){Text(t("Start sharing","ابدأ المشاركة"))}},
+       dismissButton={TextButton(dismiss,enabled=!busy){Text(t("Cancel","إلغاء"))}})
+    return
  }
  AlertDialog(onDismissRequest={if(!busy)dismiss()},
    title={Text(t("Live lecture","محاضرة مباشرة"))},
@@ -122,8 +135,9 @@ private fun audioSources(c:Context):List<SourceApp>{
         "فعّل عرض الترجمة في زوم وثبّتها ضمن الربع السفلي. سيُستثنى الربع من مقارنة الشرائح. بعد الإيقاف اختر «قراءة الترجمة» وحدّد سطورها. تُحفظ صور الشريط محلياً لحين القراءة أو الحذف."),
         style=MaterialTheme.typography.bodySmall)
      if(mode==2){
-        Text(t("Choose the same app here and in the system prompt. Only allowed playback from this app is captured. Call audio is blocked by Android. No microphone. Audio is saved until project deletion. Transcription finishes automatically.",
-           "اختر نفس التطبيق هنا وفي نافذة المشاركة. يُلتقط صوت الوسائط المسموح من التطبيق المحدد فقط. أندرويد يحجب صوت المكالمات. لا نستخدم الميكروفون. يُحفظ الصوت حتى حذف المشروع ويُستكمل التفريغ تلقائياً."),style=MaterialTheme.typography.bodySmall)
+        Text(t("Choose the same app here and in the system prompt. Only allowed playback from this app is captured. Call audio is blocked by Android. No microphone. Transcription finishes automatically.",
+           "اختر نفس التطبيق هنا وفي نافذة المشاركة. يُلتقط صوت الوسائط المسموح من التطبيق المحدد فقط. أندرويد يحجب صوت المكالمات. لا نستخدم الميكروفون. يُستكمل التفريغ تلقائياً."),style=MaterialTheme.typography.bodySmall)
+        Setting(t("Delete temporary audio after transcription","احذف الصوت بعد نجاح التفريغ"),temporary){temporary=it}
         AudioPicker(audioChoice,true){audioChoice=it}
         SourcePicker(pkg){pkg=it}
         SpokenLang(speech){if(it=="off")mode=0 else speech=it}
