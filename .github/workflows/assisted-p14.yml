@@ -1,7 +1,7 @@
 name: Assisted phone test
 on:
   push:
-    branches: ['testing/0.6.0-p14']
+    branches: ['testing/0.6.0-p15']
 permissions:
   contents: read
 jobs:
@@ -20,7 +20,7 @@ jobs:
       - run: gradle -PisolatedTrial -Passisted -Pphone -PexistingTestKey testDebugUnitTest assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: SlideExtract-0.6.0-p14-Assisted
+          name: SlideExtract-0.6.0-p15-Assisted
           path: build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 7

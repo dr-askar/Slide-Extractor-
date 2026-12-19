@@ -20,9 +20,9 @@ android {
    minSdk 29
    targetSdk 35
    // Ephemeral CI signatures cannot update an existing installation.
-   if(project.hasProperty("isolatedTrial")) applicationIdSuffix ".trial14"
-   versionCode 24
-   versionName '0.6.0-p14'
+   if(project.hasProperty("isolatedTrial")) applicationIdSuffix ".trial15"
+   versionCode 25
+   versionName '0.6.0-p15'
    buildConfigField "boolean", "ASSISTED", project.hasProperty("assisted").toString()
    manifestPlaceholders = [appLabel: "SlideExtract $versionName"]
    ndk { if (project.hasProperty("phone")) abiFilters "arm64-v8a"

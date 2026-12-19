@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun Context.metricsFile(id:Long)=File(folder(id),"performance.csv")
 
 internal object Metrics {
- const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens,groupedCalls,singleCalls,rejectedGroups,groupedNotes,groupingEnabled,noteLanguage,sourceDurationMs,groqSuccess,localClips,groqWaits,groqLastReason"
+ const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens,groupedCalls,singleCalls,rejectedGroups,groupedNotes,groupingEnabled,noteLanguage,sourceDurationMs,groqSuccess,localClips,groqWaits,groqLastReason,groqSwitches,groqFinalSlot"
  private val active=ThreadLocal<Run>()
  internal class Run(val name:String,val power:PowerManager){
     val timing=SpeechTiming()
@@ -27,7 +27,7 @@ internal object Metrics {
     val start=System.currentTimeMillis()
     val elapsed=SystemClock.elapsedRealtime()
     val cpu=Process.getElapsedCpuTime()
-    var audioStats:List<Any> = listOf("","","","")
+    var audioStats:List<Any> = listOf("","","","","","")
     var models=0L
     var networkMs=0L
     var draftsSaved=0L
@@ -59,7 +59,7 @@ internal object Metrics {
     block()
     r.timing.add(mode,r.mode(),changes!=SpeechTiming.changes,samples,SystemClock.elapsedRealtime()-start,threads)
  }
- fun groq(cloud:CloudSpeech){active.get()?.audioStats=listOf(cloud.sent,cloud.local,cloud.waits,cloud.lastReason)}
+ fun groq(cloud:CloudSpeech){active.get()?.audioStats=listOf(cloud.sent,cloud.local,cloud.waits,cloud.lastReason,cloud.switches,cloud.slot)}
  fun frame(){active.get()?.let{it.frames++}}
  fun savedDraft(){active.get()?.let{it.draftsSaved++}}
  fun requestTime(ms:Long){active.get()?.let{it.networkMs+=ms}}

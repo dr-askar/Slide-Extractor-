@@ -304,10 +304,23 @@ private fun Home(language:()->Unit){
  fun update(pr:Project){scope.launch(Dispatchers.IO){db.save(pr)}}
  fun start(){
     if(Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-    c.startForegroundService((if(setup && p.voice!="off")audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",p.id)))
-    audioChoice=AudioChoice()
+    c.startForegroundService((if(p.voice!="off")audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",p.id)))
     setup=false
  }
+ var resumeMode by remember(p.id){mutableIntStateOf(0)}
+ fun resumeAudio(mode:Int){
+    if(mode==1)c.startForegroundService(audioChoice.attach(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id)))
+    else start()
+ }
+ if(resumeMode!=0)AlertDialog(onDismissRequest={resumeMode=0},
+    title={Text(t("Resume transcription","متابعة التفريغ"))},
+    text={Column{
+        AudioPicker(audioChoice,false){audioChoice=it}
+        Text(t("Use the same mode and local fallback setting to reuse completed clips.","اختر طريقة التفريغ نفسها ونفس إعداد الرجوع للمحلي لاستخدام المقاطع المحفوظة."))
+    }},
+    confirmButton={Button({resumeAudio(resumeMode);resumeMode=0},enabled=active==null){
+        Text(if(audioChoice.mode==0)t("Continue locally","متابعة على الجهاز") else t("Continue with Groq","متابعة مع Groq"))
+    }},dismissButton={TextButton({resumeMode=0}){Text(t("Cancel","إلغاء"))}})
  if(confirm || askReset)AlertDialog(onDismissRequest={confirm=false;askReset=false},
     title={Text(if(confirm)t("Delete project?","حذف المشروع؟")else t("Replace extracted slides?","استبدال الشرائح المستخرجة؟"))},
     text={Text(t("Slides, edits and notes will be removed. The original video stays on your device.",
@@ -352,7 +365,7 @@ private fun Home(language:()->Unit){
        if(!p.audioOnly)OutputChoice(t("Slides only","الشرائح فقط"),
           t("Skip audio for a faster scan","استخراج الصور دون تفريغ الصوت"),!notes && !speech){selectOutput(false,false)}
        OutputChoice(if(p.audioOnly)t("Transcript","تفريغ التسجيل") else t("Slides + transcript","الشرائح مع التفريغ"),
-          t("Transcribe on this device, offline","تحويل الشرح إلى نص على جهازك دون إنترنت"),!notes && speech){selectOutput(false,true)}
+          t("Choose transcription below","اختر طريقة التفريغ بالأسفل"),!notes && speech){selectOutput(false,true)}
        if(BuildConfig.ASSISTED)OutputChoice(t("Study notes","ملاحظات للدراسة"),
           if(p.audioOnly)t("Transcript and a draft for each section","تفريغ مع مسودة لكل مقطع")
           else t("Slides, transcript and notes for each slide","الشرائح والتفريغ وصياغة شرح لكل شريحة"),notes){selectOutput(true,true)}
@@ -390,7 +403,7 @@ private fun Home(language:()->Unit){
        }
      }
      if(active!=null)Text(t("Wait for the current task to finish","انتظر انتهاء المهمة الحالية"))
-     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true,if(speech)audioChoice else AudioChoice()){setup=false;audioChoice=AudioChoice()}
+     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true,if(speech)audioChoice else AudioChoice()){setup=false}
      else Button({start()},Modifier.fillMaxWidth().padding(vertical=6.dp),enabled=active==null){
         Text(when{
            p.audioOnly && !speech->t("Prepare for captions","تحضير لاستيراد النص الموقّت")
@@ -448,10 +461,10 @@ private fun Home(language:()->Unit){
         if(!reading && !missingAudio && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){
           Button({
             if(p.playbackPackage!=null && c.recording(p).length()<8000)c.message("Audio unavailable · الصوت غير متاح")
-            else c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
+            else if(BuildConfig.ASSISTED)resumeMode=1 else resumeAudio(1)
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
-        if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
+        if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({if(BuildConfig.ASSISTED && p.voice!="off")resumeMode=2 else start()},enabled=active==null){Text(t("Resume","متابعة"))}
         if((moreTools || p.audioOnly || (missingAudio && slides.none{it.spoken})) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
         if(p.live && !reading && active==null)SavePlayback(p)

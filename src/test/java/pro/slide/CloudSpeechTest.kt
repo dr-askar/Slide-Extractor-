@@ -6,6 +6,23 @@ import java.nio.*
 import kotlin.math.sin
 
 class CloudSpeechTest {
+    @Test fun routePolicy(){
+        val r=GroqRoute(3)
+        assertFalse(r.advance("quota",3,false))
+        assertFalse(r.advance("429",3,false))
+        assertFalse(r.advance("network",0,false))
+        assertFalse(r.advance("network",3,true))
+        assertFalse(r.advance("400",3,false))
+        assertEquals(0,r.index)
+        assertTrue(r.advance("401",0,false))
+        assertEquals(1,r.index)
+        assertTrue(r.advance("network",1,false))
+        assertEquals(2,r.index)
+        assertFalse(r.advance("403",0,false))
+        assertFalse(GroqRoute(1).advance("401",0,false))
+        assertTrue(GroqRoute(2).advance("503",1,false))
+        assertTrue(audioSlots(true).intersect(audioSlots(false).toSet()).isEmpty())
+    }
     @Test fun waitPolicy(){
         val now=10000000000L
         assertEquals(5000L,quotaDelay(List(9){Debit(now-55000,12)},now,10,false))

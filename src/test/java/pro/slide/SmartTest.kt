@@ -151,11 +151,11 @@ class SmartTest {
             val old=Metrics.header.substringBefore(",networkMs")
             val line=List(24){"1"}.joinToString(",")
             f.writeText("$old\n$line\n")
-            Metrics.append(f,line+",90,4,1,100,30,1,0,0,4,true,ar,60000,3,1,2,429")
+            Metrics.append(f,line+",90,4,1,100,30,1,0,0,4,true,ar,60000,3,1,2,429,1,2")
             val rows=f.readLines()
-            assertTrue(rows.all{it.split(",").size==40})
-            assertEquals(line+",".repeat(16),rows[1])
-            assertEquals(listOf("3","1","2","429"),rows[2].split(",").takeLast(4))
+            assertTrue(rows.all{it.split(",").size==42})
+            assertEquals(line+",".repeat(18),rows[1])
+            assertEquals(listOf("3","1","2","429","1","2"),rows[2].split(",").takeLast(6))
             assertEquals(Metrics.header,rows.first())
         }finally{f.delete()}
     }

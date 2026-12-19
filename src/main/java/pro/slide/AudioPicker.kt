@@ -28,11 +28,13 @@ import kotlinx.coroutines.*
     Options(t("Transcription","التفريغ"),labels,value.mode){
         if(it==0)change(AudioChoice()) else chosen=it
     }
+    if(value.mode>0)TextButton({chosen=value.mode}){Text(t("Manage Groq keys","إدارة مفاتيح Groq"))}
     if(value.mode>0 && live)Text(if(value.during)t("Send while recording","الإرسال أثناء التسجيل") else t("Send after recording","الإرسال بعد التسجيل"))
     if(chosen==0)return
     var slot by remember(chosen){mutableIntStateOf(0)}
-    val name=(if(chosen==1)"Free" else "Paid")+(if(slot==0)"" else " ${slot+1}")
-    var allowLocal by remember(chosen){mutableStateOf(false)}
+    val name=audioSlots(chosen==2)[slot]
+    var backups by remember(chosen){mutableStateOf(true)}
+    var allowLocal by remember(chosen){mutableStateOf(true)}
     var loading by remember(name){mutableStateOf(true)}
     var saved by remember(name){mutableStateOf<Credential?>(null)}
     var key by remember(name){mutableStateOf("")}
@@ -40,10 +42,29 @@ import kotlinx.coroutines.*
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf(false)}
     LaunchedEffect(name){saved=withContext(Dispatchers.IO){runCatching{Vault.list(c).find{it.kind==GROQ && it.name==name}}.getOrNull()};loading=false}
+    val valid=key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126}
+    fun save(next:Boolean){
+          val mode=chosen
+          error=false
+          busy=true
+          scope.launch{
+             try{
+                val item=saved?:Credential(newId(),name,GROQ,key).also{
+                    withContext(Dispatchers.IO){Vault.save(c,it)}
+                }
+                if(next)slot++ else {
+                    change(AudioChoice(mode,item.id,live && during,allowLocal,backups));chosen=0
+                }
+             }catch(_:Exception){error=true}finally{busy=false}
+          }
+    }
     AlertDialog(properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
       onDismissRequest={if(!busy)chosen=0},title={Text(labels[chosen])},
       text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
          Options(t("Key for this lecture","مفتاح المحاضرة"),listOf("1","2","3"),slot){if(!busy)slot=it}
+         Setting(t("Try saved backup keys in this tier","جرّب مفاتيح احتياطية محفوظة بنفس الفئة"),backups){backups=it}
+         if(backups)Text(t("Starts with the selected key. Quotas are shared. Paid uploads with uncertain delivery are not repeated.",
+           "يبدأ بالمفتاح المختار. حدود التطبيق مشتركة. إذا انقطع الاتصال أثناء رفع مدفوع لا نكرّر الطلب تلقائياً."))
          Setting(t("Allow local Whisper if Groq stops","اسمح بالتفريغ المحلي إذا توقّف Groq"),allowLocal){allowLocal=it}
          Text(t("Send only permitted lecture audio to Groq in short clips. Slides stay local. Short limits retry automatically. Longer stops preserve progress.",
              "أرسل فقط صوتاً مأذوناً بمشاركته. يستقبل Groq مقاطع صوتية قصيرة دون الصور. ينتظر التطبيق عند الحد المؤقت ويحفظ التقدّم عند التوقف."))
@@ -58,20 +79,12 @@ import kotlinx.coroutines.*
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
             Text(t("Encrypted on this device","يُحفظ المفتاح مشفّراً على الجهاز"))
          }else Text(t("Saved key ✓","مفتاح محفوظ ✓"))
+         if(!loading && slot<2 && backups)TextButton(enabled=!busy && (saved!=null || valid),onClick={save(true)}){
+             Text(t("Save and add another key","احفظ وأضف مفتاحاً آخر"))
+         }
          if(error)Text(t("Could not save key","تعذّر حفظ المفتاح"))
       }},
-      confirmButton={Button(onClick={
-          val mode=chosen
-          busy=true
-          scope.launch{
-             try{
-                val item=saved?:Credential(newId(),name,GROQ,key).also{
-                    withContext(Dispatchers.IO){Vault.save(c,it)}
-                }
-                change(AudioChoice(mode,item.id,live && during,allowLocal));chosen=0
-             }catch(_:Exception){error=true}finally{busy=false}
-          }
-      },enabled=!busy && !loading && (saved!=null || key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126})){
+      confirmButton={Button(onClick={save(false)},enabled=!busy && !loading && (saved!=null || valid)){
           Text(t("Allow for this lecture","أوافق لهذه المحاضرة"))
       }},dismissButton={TextButton({chosen=0},enabled=!busy){Text(t("Cancel","إلغاء"))}})
 }

@@ -9,8 +9,8 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.serialization.json.*
 
 internal const val GROQ="Groq Audio"
-internal data class AudioChoice(val mode:Int=0,val keyId:String="",val during:Boolean=false,val allowLocal:Boolean=false):java.io.Serializable{
-    fun attach(i:Intent):Intent=i.putExtra("audioMode",mode).putExtra("groqId",keyId).putExtra("during",during).putExtra("allowLocal",allowLocal)
+internal data class AudioChoice(val mode:Int=0,val keyId:String="",val during:Boolean=false,val allowLocal:Boolean=false,val backups:Boolean=false):java.io.Serializable{
+    fun attach(i:Intent):Intent=i.putExtra("audioMode",mode).putExtra("groqId",keyId).putExtra("during",during).putExtra("allowLocal",allowLocal).putExtra("audioBackups",backups)
 }
 internal data class Debit(val at:Long,val seconds:Int)
 internal fun quotaOk(history:List<Debit>,now:Long,seconds:Int,paid:Boolean):Boolean{
@@ -80,14 +80,33 @@ internal fun groqText(body:String):String{
     return text.content.trim()
 }
 
-internal class CloudSpeech private constructor(private val c:Context,private val secret:String,
+internal fun audioSlots(paid:Boolean):List<String>{
+    val tier=if(paid)"Paid" else "Free"
+    return listOf(tier,"$tier 2","$tier 3")
+}
+internal class GroqRoute(private val size:Int){
+    var index=0
+        private set
+    fun advance(reason:String,attempt:Int,paid:Boolean):Boolean{
+        if(index+1>=size)return false
+        val rejected=reason=="401" || reason=="403"
+        val temporary=reason=="network" || reason.toIntOrNull() in 500..599
+        if(!rejected && !(temporary && attempt>=1 && !paid))return false
+        index++
+        return true
+    }
+}
+internal class CloudSpeech private constructor(private val c:Context,private val keys:List<Credential>,
     private val paid:Boolean,val during:Boolean,val allowLocal:Boolean){
+    private val route=GroqRoute(keys.size)
+    val switches get()=route.index
+    val slot get()=audioSlots(paid).indexOf(keys[route.index].name)+1
     var sent=0
     var fallback=""
     var local=0
     var waits=0
     var lastReason=""
-    fun summary()="Groq ✓ $sent · محلي / Local $local"+if(fallback.isBlank())"" else " · $fallback"
+    fun summary()="Groq #$slot ✓ $sent · محلي / Local $local"+if(fallback.isBlank())"" else " · $fallback"
     private var blocked=false
     companion object{
         fun open(c:Context,i:Intent?):CloudSpeech?{
@@ -95,8 +114,14 @@ internal class CloudSpeech private constructor(private val c:Context,private val
             val mode=i.getIntExtra("audioMode",0)
             if(mode !in 1..2)return null
             val id=i.getStringExtra("groqId")
-            val key=runCatching{Vault.list(c).single{it.kind==GROQ && it.id==id}}.getOrNull()?:return null
-            return CloudSpeech(c,key.secret,mode==2,i.getBooleanExtra("during",false),i.getBooleanExtra("allowLocal",false))
+            val slots=audioSlots(mode==2)
+            val stored=runCatching{Vault.list(c).filter{it.kind==GROQ && it.name in slots}}.getOrNull()?:return null
+            val primary=stored.singleOrNull{it.id==id}
+            val keys=if(i.getBooleanExtra("audioBackups",false)){
+                (listOfNotNull(primary)+stored.sortedBy{slots.indexOf(it.name)}).distinctBy{it.secret}
+            }else listOfNotNull(primary)
+            if(keys.isEmpty())return null
+            return CloudSpeech(c,keys,mode==2,i.getBooleanExtra("during",false),i.getBooleanExtra("allowLocal",false))
         }
     }
     fun transcribe(samples:FloatArray,language:String,active:()->Boolean,progress:(String)->Unit):String?{
@@ -125,7 +150,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
                 conn.instanceFollowRedirects=false
                 conn.connectTimeout=8000;conn.readTimeout=16000
                 conn.requestMethod="POST";conn.doOutput=true
-                conn.setRequestProperty("Authorization","Bearer $secret")
+                conn.setRequestProperty("Authorization","Bearer ${keys[route.index].secret}")
                 conn.setRequestProperty("Content-Type","multipart/form-data; boundary=$boundary")
                 conn.setFixedLengthStreamingMode(body.size)
                 conn.outputStream.use{it.write(body)}
@@ -137,13 +162,26 @@ internal class CloudSpeech private constructor(private val c:Context,private val
                     return result
                 }
                 reason=code.toString()
+                val retry=conn.getHeaderField("Retry-After")
+                if((retry==null || code==401 || code==403) && route.advance(reason,attempt,paid)){
+                    lastReason=reason
+                    progress("Groq · مفتاح احتياطي / Backup #$slot")
+                    attempt=0
+                    continue
+                }
                 if(code!=429 && code !in 500..599)return fail(reason)
-                delay=retryDelay(conn.getHeaderField("Retry-After"),attempt)
+                delay=retryDelay(retry,attempt)
             }finally{conn.disconnect()}
             }catch(_:IOException){
                 // An interrupted upload might already have been billed.
                 if(paid)return fail("network")
                 reason="network"
+                if(route.advance(reason,attempt,paid)){
+                    lastReason=reason
+                    progress("Groq · مفتاح احتياطي / Backup #$slot")
+                    attempt=0
+                    continue
+                }
                 delay=retryDelay(null,attempt)
             }
             if(delay<0 || attempt>=3)return fail(reason)
@@ -178,7 +216,7 @@ internal class LiveTail(c:Context,p:Project,db:Store,cloud:CloudSpeech):AutoClos
                 if(!stop && !Processor.pause){
                     val result=cloud.transcribe(samples,p.voice,{!stop && !Processor.pause}){Processor.captureAudio.value=it}
                     if(result!=null)db.checkpoint(SpeechSlice(p.id,count,a,b,result,overlap,profile,""))
-                    Processor.captureAudio.value="Audio ✓ · Groq ${cloud.sent} "+cloud.fallback
+                    Processor.captureAudio.value="Audio ✓ · Groq #${cloud.slot} ${cloud.sent} "+cloud.fallback
                 }
                 count++
             }
