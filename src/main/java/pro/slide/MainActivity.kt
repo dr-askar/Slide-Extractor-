@@ -71,7 +71,7 @@ fun openVideo(c:Context,u:Uri):Project{
    val audio=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"
    require(duration>0 && (video||audio)){"Unsupported media"}
    return Project(uri=u.toString(),title=name.substringBeforeLast('.'),duration=duration,
-      audioOnly=!video,ocr=video,voice=if(video)"off" else "auto")
+      audioOnly=!video,ocr=video,voice=if(audio)"auto" else "off")
  }finally{m.release()}
 }
 
@@ -218,6 +218,21 @@ private fun Home(language:()->Unit){
  }
 }
 
+@Composable private fun OutputChoice(title:String,description:String,selected:Boolean,choose:()->Unit){
+ Surface(onClick=choose,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),
+   color=if(selected)Color(0xFFE2F5EF) else Color.White,
+   border=BorderStroke(if(selected)2.dp else 1.dp,if(selected)sea else Color(0xFFD8E1E3))){
+   Row(Modifier.padding(14.dp,12.dp),verticalAlignment=Alignment.CenterVertically){
+     RadioButton(selected,onClick=null)
+     Spacer(Modifier.width(12.dp))
+     Column(Modifier.weight(1f)){
+       Text(title,color=ink,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+       Text(description,color=Color(0xFF435F65),style=MaterialTheme.typography.bodyMedium)
+     }
+   }
+ }
+}
+
 @Composable private fun Studio(p:Project,db:Store,active:Long?,back:()->Unit){
  val c=LocalContext.current
  val scope=rememberCoroutineScope()
@@ -231,6 +246,10 @@ private fun Home(language:()->Unit){
  var hidden by rememberSaveable{mutableStateOf(false)}
  var query by rememberSaveable{mutableStateOf("")}
  var setup by rememberSaveable{mutableStateOf(p.state=="Ready")}
+ var advanced by rememberSaveable{mutableStateOf(false)}
+ var moreTools by rememberSaveable{mutableStateOf(false)}
+ var notes by rememberSaveable{mutableStateOf(false)}
+ var lastVoice by rememberSaveable{mutableStateOf(p.voice.takeUnless{it=="off"}?:"auto")}
  var confirm by remember{mutableStateOf(false)}
  var format by rememberSaveable{mutableStateOf(Format.PDF)}
  var busy by remember{mutableStateOf("")}
@@ -303,8 +322,8 @@ private fun Home(language:()->Unit){
    if(selected==null || running || busy.isNotEmpty()){
    val probe=Processor.probeLabel.collectAsState().value
    val taskLabel=if(running && probe.isNotBlank())t("Speed test","اختبار السرعة") else if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
-   Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
-   if(active==null && busy.isEmpty())Diagnostics(p)
+   if(!setup || running)Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
+   if(!setup && moreTools && active==null && busy.isEmpty())Diagnostics(p)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
      if(probe.isNotEmpty())Text(probe,color=sea,style=MaterialTheme.typography.titleMedium) else if(!p.live || p.duration>0)Text(t("Processing continues in the background","تستمر المعالجة في الخلفية"),style=MaterialTheme.typography.bodySmall)
@@ -313,21 +332,40 @@ private fun Home(language:()->Unit){
    }else if(busy.isNotEmpty()){
       Text(busy);LinearProgressIndicator(Modifier.fillMaxWidth())
    }else if(setup){
-     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp)){
-       Text(t("Extraction settings","إعدادات الاستخراج"),fontSize=22.sp,fontWeight=FontWeight.Bold)
-       if(p.audioOnly)Text(t("Audio only · 90-second sections","صوت فقط · كل مقطع ٩٠ ثانية"))
-       else {
+     val speech=p.voice!="off"
+     fun selectOutput(write:Boolean,transcribe:Boolean){
+        notes=write
+        if(speech)lastVoice=p.voice
+        if(speech!=transcribe)update(p.copy(voice=if(transcribe)lastVoice else "off"))
+     }
+     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical=10.dp),
+       verticalArrangement=Arrangement.spacedBy(10.dp)){
+       Text(t("What do you need?","شو بدك من المحاضرة؟"),fontSize=22.sp,fontWeight=FontWeight.Bold,color=ink)
+       if(!p.audioOnly)OutputChoice(t("Slides only","الشرائح فقط"),
+          t("Skip audio for a faster scan","استخراج الصور دون تفريغ الصوت"),!notes && !speech){selectOutput(false,false)}
+       OutputChoice(if(p.audioOnly)t("Transcript","تفريغ التسجيل") else t("Slides + transcript","الشرائح مع التفريغ"),
+          t("Transcribe on this device, offline","تحويل الشرح إلى نص على جهازك دون إنترنت"),!notes && speech){selectOutput(false,true)}
+       if(BuildConfig.ASSISTED)OutputChoice(t("Study notes","ملاحظات للدراسة"),
+          if(p.audioOnly)t("Transcript and a draft for each section","تفريغ مع مسودة لكل مقطع")
+          else t("Slides, transcript and notes for each slide","الشرائح والتفريغ وصياغة شرح لكل شريحة"),notes){selectOutput(true,true)}
+       if(speech){
+          val codes=listOf("auto","ar","en","de","fr","es","tr")
+          Options(t("Spoken language","لغة المحاضر"),listOf(t("Auto","تلقائي"),"العربية","English","Deutsch","Français","Español","Türkçe"),
+             codes.indexOf(p.voice).coerceAtLeast(0)){lastVoice=codes[it];update(p.copy(voice=lastVoice))}
+       }
+       if(!p.audioOnly && p.auto && p.crop.isEmpty())Setting(t("Separate webcam beside slides","كاميرا المحاضر بجانب الشرائح"),webinar){
+          webinar=it;prefs.edit().putBoolean("webinar_"+p.id,it).apply()
+       }
+       if(webinar && p.auto && p.crop.isEmpty() && !p.audioOnly)Text(t("Turn off for side-by-side clinical images.","أوقفه عند مقارنة صور طبية متجاورة."),style=MaterialTheme.typography.bodySmall)
+       TextButton({advanced=!advanced}){Text(if(advanced)t("Hide settings  −","إخفاء الإعدادات  −") else t("Advanced settings  +","إعدادات متقدمة  +"))}
+       if(advanced){
+       if(!p.audioOnly){
        Setting(t("Fast scan · fewer OCR passes","مسح سريع · جولات قراءة أقل"),quick){
           quick=it;prefs.edit().putBoolean(fastKey(p.id),it).apply()
        }
        if(quick)Text(t("Short slides or small text may be missed. Speech quality is unchanged.",
           "قد تفوت شرائح قصيرة أو نصوص صغيرة. تبقى جودة التفريغ كما هي."),style=MaterialTheme.typography.bodySmall)
        Setting(t("Detect slide area & webcam","اكتشاف حدود الشريحة والكاميرا"),p.auto){update(p.copy(auto=it))}
-       if(p.auto && p.crop.isEmpty())Setting(t("Webinar · ignore detached side camera","ويبينار · تجاهل الكاميرا الجانبية المنفصلة"),webinar){
-          webinar=it;prefs.edit().putBoolean("webinar_"+p.id,it).apply()
-       }
-       if(webinar && p.auto && p.crop.isEmpty())Text(t("Use only for a separate webcam on a plain background. Avoid paired clinical images.",
-          "للكاميرا المنفصلة على خلفية موحّدة فقط. أوقفه عند مقارنة صور طبية متجاورة."),style=MaterialTheme.typography.bodySmall)
        Setting(t("Filmed lecture · slower settling","محاضرة مصوّرة · انتظار ثبات أطول"),p.camera){update(p.copy(camera=it))}
        Setting(t("Recognize text offline","قراءة النص دون إنترنت"),p.ocr){update(p.copy(ocr=it))}
        if(p.ocr){
@@ -335,15 +373,22 @@ private fun Home(language:()->Unit){
           Setting(t("Combine bullet reveals","دمج مراحل ظهور النقاط"),p.collapse){update(p.copy(collapse=it))}
        }
        }
-       SpokenLang(p.voice){update(p.copy(voice=it))}
+       if(p.audioOnly || notes)Setting(t("Include audio transcription","تضمين تفريغ الصوت"),speech){selectOutput(notes,it)}
        if(p.voice!="off")Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
        if(!p.audioOnly)OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
-       if(BuildConfig.ASSISTED && active==null)BatchButton(p,true){setup=false}
-       Button({start()},Modifier.fillMaxWidth(),enabled=active==null){
-          Text(if(!p.audioOnly)t("Extract without rewriting","استخراج دون إعادة صياغة")
-             else if(p.voice=="off")t("Prepare for captions","تحضير لاستيراد النص الموقّت")else t("Transcribe","تفريغ الصوت"))
+       if(active==null)Diagnostics(p)
+       TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"),color=MaterialTheme.colorScheme.error)}
        }
-       TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
+     }
+     if(active!=null)Text(t("Wait for the current task to finish","انتظر انتهاء المهمة الحالية"))
+     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true){setup=false}
+     else Button({start()},Modifier.fillMaxWidth().padding(vertical=6.dp),enabled=active==null){
+        Text(when{
+           p.audioOnly && !speech->t("Prepare for captions","تحضير لاستيراد النص الموقّت")
+           p.audioOnly->t("Start transcription","ابدأ التفريغ")
+           speech->t("Extract and transcribe","ابدأ الاستخراج والتفريغ")
+           else->t("Extract slides","استخرج الشرائح")
+        })
      }
      return@Column
    }else{
@@ -379,11 +424,12 @@ private fun Home(language:()->Unit){
            val remain=remember(slides){slides.count{!it.hidden && it.canWrite() &&
               (it.draft.isEmpty() || it.withRepeats(slides).currentDraft().isEmpty())}}
            if(BuildConfig.ASSISTED)BatchButton(p,false){ }
-           if(remain>0)RewriteButton(p)
+           if(remain>0 && (!BuildConfig.ASSISTED || moreTools))RewriteButton(p)
            else if(slides.any{it.draft.isNotBlank()})Text(
              t("Open a slide to review","افتح شريحة للمراجعة"),Modifier.align(Alignment.CenterVertically),color=sea)
         }
      }
+     TextButton({moreTools=!moreTools}){Text(if(moreTools)t("Fewer tools  −","إخفاء الأدوات  −") else t("More tools  +","أدوات إضافية  +"))}
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         if(reading && p.live)Button({
            c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
@@ -397,10 +443,10 @@ private fun Home(language:()->Unit){
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
-        if(!reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
+        if((moreTools || p.audioOnly) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
-        if(!p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
-        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
+        if(moreTools && !p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
+        if(moreTools)TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }
    }
    if(busy.isNotEmpty())return@Column

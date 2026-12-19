@@ -104,8 +104,8 @@ import kotlinx.coroutines.*
 
 @Composable internal fun BatchButton(project:Project,before:Boolean,started:()->Unit){
     var open by remember{mutableStateOf(false)}
-    val label=if(before)t("Extract + rewrite · entire lecture","استخراج وصياغة · المحاضرة كاملة")
-        else t("Rewrite lecture · local / online","صياغة المحاضرة · محلي / إنترنت")
+    val label=if(before)t("Continue to study notes","متابعة إلى إعداد الملاحظات")
+        else t("Study notes","صياغة الملاحظات")
     Button({open=true},modifier=if(before)Modifier.fillMaxWidth() else Modifier){Text(label)}
     if(!open)return
     val c=LocalContext.current
@@ -113,14 +113,15 @@ import kotlinx.coroutines.*
     var reload by remember{mutableIntStateOf(0)}
     var keys by remember{mutableStateOf(emptyList<Credential>())}
     var selected by remember{mutableStateOf("")}
-    var mode by remember{mutableIntStateOf(0)}
+    var mode by remember{mutableIntStateOf(if(before)3 else 0)}
+    var simple by remember{mutableStateOf(before)}
     var target by remember{mutableIntStateOf(0)}
     var fast by remember{mutableStateOf(false)}
     var grouped by remember{mutableStateOf(true)}
     var pipeline by remember{mutableStateOf(true)}
     val canStream=before && project.voice!="off" && !project.live && !project.photos
     val smart=mode==3
-    var language by remember{mutableIntStateOf(0)}
+    var language by remember{mutableIntStateOf(if(before && ar)1 else 0)}
     var model by remember{mutableStateOf("")}
     var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
     var failure by remember{mutableStateOf(false)}
@@ -129,7 +130,7 @@ import kotlinx.coroutines.*
     val local=remember{c.activeWriter()}
     LaunchedEffect(reload){
         keys=withContext(Dispatchers.IO){runCatching{Vault.list(c)}.getOrDefault(emptyList())}
-        selected=keys.firstOrNull{it.id==selected}?.id?:keys.firstOrNull()?.id.orEmpty()
+        selected=keys.firstOrNull{it.id==selected}?.id?:keys.firstOrNull{!smart || it.plan}?.id.orEmpty()
     }
     val account=keys.find{it.id==selected}
     val online=mode>0
@@ -161,9 +162,19 @@ import kotlinx.coroutines.*
         model.matches(Regex("[A-Za-z0-9._:/-]{1,120}")) && (!account.plan || models.any{it.first==model})))
     val scroll=rememberScrollState()
     LaunchedEffect(consent){scroll.scrollTo(0)}
-    AlertDialog(onDismissRequest={open=false},title={Text(if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
+    AlertDialog(onDismissRequest={open=false},title={Text(if(simple)t("Study notes","ملاحظات الدراسة") else if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
        text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)){
-         if(!consent){
+         if(simple){
+            Text(if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
+            Options(t("Notes language","لغة الملاحظات"),langs,language){language=it}
+            if(account?.plan==true){
+                Text("ChatGPT · "+account.name)
+                if(loading)LinearProgressIndicator()
+                if(failure)TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
+                if(model.isNotEmpty())Text(model,style=MaterialTheme.typography.bodySmall)
+            }else AccountSettings{reload++}
+            TextButton({simple=false}){Text(t("Other models and settings","نماذج وإعدادات أخرى"))}
+         }else if(!consent){
             Options(t("Mode","الوضع"),modes,mode){
                 mode=it
                 target=0
@@ -190,6 +201,9 @@ import kotlinx.coroutines.*
             Text(modes[mode]+" · "+langs[language])
             if(online)Text(account?.kind+" · "+account?.name+"\n"+model)
          }
+         if(simple){
+            Text(t("Uses your ChatGPT plan. Only send content you may share. Slide text and transcripts for this lecture are sent in groups of up to four. Failed groups may use extra requests. The provider may retain text. Audio, video and images stay on your device.","يُرسل نص الشرائح والتفريغ لهذه المحاضرة إلى ChatGPT ضمن مجموعات من أربع شرائح كحد أقصى. قد تُعاد الطلبات وتُستهلك حصة إضافية من اشتراكك. أرسل فقط ما يحق لك مشاركته. قد يُحتفظ بالنص. تبقى الصور والصوت والفيديو على جهازك."),style=MaterialTheme.typography.bodySmall)
+         }else{
          if(smart){
             Text(t("ChatGPT plan for all pending notes. No Qwen or API fallback.","اشتراك ChatGPT لكل المسودات المطلوبة دون Qwen أو تحويل إلى API."))
             if(account?.plan!=true)Text(t("Connect and select ChatGPT.","اربط حساب ChatGPT واختره."))
@@ -232,9 +246,9 @@ import kotlinx.coroutines.*
             Text(t("Only send authorised content. The provider may retain it. Plan usage or charges apply. OpenRouter routes text to other model providers.",
                "أرسل فقط ما يحق لك مشاركته. قد يحتفظ المزوّد بالنص. تُستهلك حصّة أو رصيد وقد تُحتسب رسوم. يمرّر OpenRouter النص لمزوّدين آخرين."))
          }
-       }},
+       }}},
        confirmButton={Button(onClick={
-           if(!consent)consent=true
+           if(!consent && !simple)consent=true
            else{
               val intent=Intent(c,Processor::class.java).setAction(if(before)"extractBatch" else "batch")
                 .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid","smart")[mode])
@@ -247,6 +261,6 @@ import kotlinx.coroutines.*
               try{c.startForegroundService(intent);open=false;started()}
               catch(e:Exception){c.message(if(ar)"تعذّر بدء المهمة" else "Could not start")}
            }
-       },enabled=valid){Text(if(!consent)t("Review","مراجعة")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
+       },enabled=valid){Text(if(!consent && !simple)t("Review","مراجعة")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
        dismissButton={TextButton({if(consent)consent=false else open=false}){Text(t("Back","رجوع"))}})
 }

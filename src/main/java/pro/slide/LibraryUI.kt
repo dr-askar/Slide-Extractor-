@@ -113,6 +113,7 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
 
 @Composable fun LectureLibrary(projects:List<Project>,db:Store,importing:Boolean,free:Boolean,
   video:()->Unit,screen:()->Unit,link:()->Unit,audio:()->Unit,photos:()->Unit,select:(Long)->Unit){
+  var sources by rememberSaveable{mutableStateOf(false)}
   Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
     LazyColumn(Modifier.widthIn(max=810.dp).fillMaxWidth(),contentPadding=PaddingValues(16.dp,4.dp,16.dp,24.dp),
        verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -131,6 +132,10 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
              }
           }
        }
+       item{OutlinedButton({sources=!sources},Modifier.fillMaxWidth()){
+          Text(if(sources)t("Hide sources  −","إخفاء المصادر  −") else t("Audio, YouTube, screen or images  +","صوت، يوتيوب، شاشة أو صور  +"))
+       }}
+       if(sources){
        item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
           Input(Symbol.LIVE,t("Zoom or any app","زوم أو أي تطبيق"),teal,free,screen)
           Input(Symbol.LINK,"YouTube",Color(0xFFAB3C46),!importing,link)
@@ -139,14 +144,15 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
           Input(Symbol.AUDIO,t("Recording","تسجيل محفوظ"),Color(0xFF7251A5),!importing,audio)
           Input(Symbol.PHOTO,t("Screenshots","لقطات شاشة"),Color(0xFF3664AD),free,photos)
        }}
+       }
        if(importing)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
        item{Row(Modifier.padding(top=14.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){
           Text(t("My lectures","محاضراتي"),Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold)
           Text(projects.size.toString(),color=teal,fontWeight=FontWeight.Bold,modifier=Modifier.background(Color(0xFFDCEEE9),CircleShape).padding(12.dp,4.dp))
        }}
        if(projects.isEmpty())item{
-          Text(t("Choose a video, recording or screenshots to begin. For a live lecture, choose the app sharing your screen.",
-              "اختَر فيديو أو تسجيلاً أو لقطات شاشة للبدء. للمحاضرة المباشرة استخدم خيار زوم أو أي تطبيق."),color=muted,style=MaterialTheme.typography.bodyMedium)
+          Text(t("Your lectures will appear here.",
+              "ستظهر محاضراتك هنا بعد اختيار أول ملف."),color=muted,style=MaterialTheme.typography.bodyMedium)
        }
        items(projects,key={it.id}){p->
           val cover by produceState<Slide?>(null,p.id,p.state){
