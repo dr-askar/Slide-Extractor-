@@ -8,6 +8,30 @@ class VisionTest {
  private fun block(x:Int,y:Int,w:Int,h:Int)=paper.clone().apply{
     for(i in y until y+h) for(j in x until x+w)this[i*W+j]=10
  }
+ @Test fun floatingCameraDoesNotAdvanceDarkSlide(){
+   val deck=FloatingDeck()
+   fun image(face:Int)=IntArray(N){i->
+      val x=i%W;val y=i/W
+      when{
+         x in 250..313 && y in 26..59->face
+         x in 66..253 && y in 20..153->26
+         else->0
+      }
+   }
+   val a=image(100);val b=image(196)
+   assertTrue(compare(a,b).changed)
+   val box=checkNotNull(deck.detect(a,1.67f))
+   val one=deck.forGate(a,box)
+   val two=deck.forGate(b,checkNotNull(deck.detect(b,1.67f)))
+   assertFalse(compare(one,two,box).changed)
+   for(y in 148..151)for(x in 8..108)two[y*W+x]=220
+   assertFalse(compare(one,two,box).changed)
+   for(y in 64..73)for(x in 170..178)two[y*W+x]=220
+   assertTrue(compare(one,two,box).changed)
+   assertNull(deck.detect(paper,1.67f))
+   assertNull(FloatingDeck().detect(image(0),1.67f))
+   assertEquals(196,b[30*W+255])
+ }
  @Test fun screen(){
    val a=IntArray(N){i->if(i%W in 42..276 && i/W in 24..160)230 else 25}
    val q=screenCorners(a)!!

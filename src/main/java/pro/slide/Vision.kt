@@ -5,7 +5,7 @@ import kotlin.math.*
 const val W=320
 const val H=180
 const val N=W*H
-data class Region(val left:Int=0,val right:Int=W,val mask:Long=0,val top:Int=0,val bottom:Int=H) {
+data class Region(val left:Int=0,val right:Int=W,val mask:Long=0,val top:Int=0,val bottom:Int=H,val floating:Boolean=false) {
  fun active(x:Int,y:Int):Boolean {
     val cell=(y*8/H)*8+x*8/W
     return x in left until right && y in top until bottom && (mask and (1L shl cell))==0L
@@ -19,12 +19,22 @@ data class Diff(val ratio:Double,val structural:Double,val gained:Int,val lost:I
 // Fixed-size luma arrays, local structural similarity and edge changes.
 fun compare(a:IntArray,b:IntArray,r:Region=Region()):Diff {
  var count=0; var total=0; var plus=0; var minus=0; var peak=0
+ // Detect a screen-share label extending out of the left gutter.
+ // Only ignore its own rows, and only while either image contains it.
+ fun label(frame:IntArray,y:Int):Boolean{
+    var hits=0
+    for(x in 24 until r.left-3)if(frame[y*W+x]>48 && ++hits>=3)return true
+    return false
+ }
+ val overlay=if(r.floating)BooleanArray(H){y->
+    y in 139..159 && (y-2..y+2).any{label(a,it)||label(b,it)}
+ }else null
  var distance=0.0
  for(by in 0 until H step 12) for(bx in 0 until W step 16){
     var sx=0.0; var sy=0.0; var xx=0.0; var yy=0.0; var xy=0.0
     var m=0; var d=0
     for(y in by until by+12) for(x in bx until bx+16){
-       if(!r.active(x,y)) continue
+       if(!r.active(x,y) || (overlay!=null && x<W/2 && overlay[y])) continue
        val i=y*W+x; val u=a[i]; val v=b[i]
        sx+=u; sy+=v; xx+=u*u; yy+=v*v; xy+=u*v; m++
        if(abs(u-v)>32) d++

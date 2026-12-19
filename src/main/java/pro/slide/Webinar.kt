@@ -98,3 +98,59 @@ internal class WebinarBounds {
         return listOf(x0,0f,x1,0f,x1,1f,x0,1f)
     }
 }
+
+// A floating call tile can overlap the upper right edge of a centred slide.
+// Learn the slide boundary from the body, not the tile. Use only on black
+// canvases with a separate bright video rectangle and symmetric gutters.
+internal class FloatingDeck {
+    private var tileTop=0
+    private var tileBottom=0
+    private var saved:Region?=null
+    fun detect(a:IntArray,aspect:Float):Region? {
+        if(aspect !in 1.45f..2.45f)return null
+        var first=-1;var last=-1;var rows=0
+        for(y in 0 until H){
+            var lit=0
+            for(x in 270 until 306)if(a[y*W+x]>18)lit++
+            if(lit>25){if(first<0)first=y;last=y;rows++}
+        }
+        if(first !in 7..47 || last>85 || rows !in 22..52 || last-first+1>rows+5)return null
+        fun col(x:Int):Int{
+            var n=0
+            for(y in 85 until 135)if(a[y*W+x]>14)n++
+            return n
+        }
+        val l=(24..100).firstOrNull{col(it)>=30}?:0
+        val r=(W-1 downTo 220).firstOrNull{col(it)>=30}?.plus(1)?:0
+        val known=saved
+        val box=if(l in 52..80 && kotlin.math.abs(l+r-W)<=4 &&
+            col(l+2)>32 && col(r-3)>32){
+            // Snap edge jitter caused by compression.
+            if(known!=null && kotlin.math.abs(known.left-l)<=2)known
+            else Region(l,W-l,floating=true)
+        }else known?:return null
+        var stray=0
+        for(y in 0 until H)for(x in 0 until W){
+            if(x in box.left-3 until box.right+3)continue
+            if(x>=box.right && y in first-4..last+4)continue
+            if(x<24 || y in 142..155)continue
+            if(a[y*W+x]>20 && ++stray>60)return null
+        }
+        // Verify a full-width floating tile, including its inner edge.
+        var bright=0
+        for(y in first..last)if(a[y*W+box.right+4]>18)bright++
+        if(bright<rows*2/3)return null
+        tileTop=first-2
+        tileBottom=last+3
+        saved=box
+        return box
+    }
+
+    fun forGate(a:IntArray,box:Region):IntArray {
+        val frame=a.clone()
+        // The small overlap of the webcam must
+        // not influence the debounce. Never modify the saved photograph.
+        for(y in tileTop until tileBottom)frame.fill(0,y*W+box.right-6,(y+1)*W)
+        return frame
+    }
+}

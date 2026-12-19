@@ -392,6 +392,7 @@ class Processor:Service(){
    val quick=!p.live && getSharedPreferences("processing",0).getBoolean(fastKey(p.id),false)
    val gate=Gate(if(p.camera)1000 else 680)
    val webinar=getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,!p.live && !p.camera)
+   val floating=FloatingDeck()
    val deck=if(webinar)WebinarBounds() else null
    val layout=Layout(webinar && getSharedPreferences("processing",0).contains("webinar_"+p.id))
    var prior=db.last(p.id)
@@ -454,7 +455,11 @@ class Processor:Service(){
          val aspect=thumb.width.toFloat()/thumb.height
          thumb.recycle()
          val auto=p.auto && manual==full
-         val wide=if(auto)deck?.read(a,aspect) else null
+         val centre=if(auto && webinar)floating.detect(a,aspect) else null
+         val wide=if(centre!=null){
+             val x=(centre.left-2)/W.toFloat()
+             listOf(x,0f,1f-x,0f,1f-x,1f,x,1f)
+         }else if(auto)deck?.read(a,aspect) else null
          val motion=if(auto && wide==null)layout.read(a) else Region()
          val panel=wide?:if(auto && motion.left==0 && motion.right==W)panel(a,aspect)else full
          // Analyze the same area that will be read and exported. Leave a small
@@ -462,13 +467,13 @@ class Processor:Service(){
          val area=if(panel==full)motion else motion.copy(
              left=(panel[0]*W).toInt()+3, right=(panel[2]*W).toInt()-3,
              top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
-         val r=if(p.screen && p.captions)captionRegion(area) else area
+         val r=if(p.screen && p.captions)captionRegion(centre?:area) else centre?:area
          val tile=if(auto && panel==full && r.left==0 && r.right==W)
             history.add(a)?.takeIf{framed(a,it)} ?: previousFrame?.let{speakerTile(it,a)} else null
          previousFrame=a
          val empty=darkFrame(a,tile)
          if(tile!=null && !empty && active!=null && !gate.probing)activeTile=tile
-         val d=if(empty)null else gate.offer(a,ms,r)
+         val d=if(empty)null else gate.offer(if(centre==null)a else floating.forGate(a,centre),ms,r)
          if(d!=null){
             finish()
             activeTile=tile
