@@ -6,6 +6,15 @@ import java.nio.*
 import kotlin.math.sin
 
 class CloudSpeechTest {
+    @Test fun waitPolicy(){
+        val now=10000000000L
+        assertEquals(5000L,quotaDelay(List(9){Debit(now-55000,12)},now,10,false))
+        assertEquals(-1L,quotaDelay(List(96){Debit(now-3600001,12)},now,10,false))
+        assertEquals(0L,quotaDelay(emptyList(),now,25,false))
+        assertEquals(2500L,retryDelay("2.5",0))
+        assertEquals(-1L,retryDelay("3600",0))
+        assertEquals(4000L,retryDelay(null,1))
+    }
     @Test fun rollingLimits(){
         val now=10000000000L
         assertTrue(quotaOk(emptyList(),now,25,false))

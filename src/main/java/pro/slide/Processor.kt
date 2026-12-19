@@ -258,6 +258,7 @@ class Processor:Service(){
         val autoAudio=liveMode && p.playbackPackage!=null && i?.getBooleanExtra("finishAudio",false)==true
         fun stage(name:String,block:()->Unit)=Metrics.stage(this@Processor,id,name,{pause},block)
         try{
+           check(i?.getIntExtra("audioMode",0) !in 1..2 || cloud!=null){"Groq · تعذّر فتح المفتاح"}
            if(i?.action=="export"){
               val format=Format.valueOf(requireNotNull(i.getStringExtra("format")))
               val dest=requireNotNull(i.data)
@@ -347,9 +348,9 @@ class Processor:Service(){
                   var complete=false
                   try{
                       stage("speech-"+(if(cloud!=null)"groq" else if(large)"small" else "base")+"-"+ready.voice){
-                          speech(this@Processor,ready,db,{!pause},large,feed,cloud,ready.live){status->
+                          try{speech(this@Processor,ready,db,{!pause},large,feed,cloud,ready.live){status->
                               label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
-                          }
+                          }}finally{cloud?.let{Metrics.groq(it)}}
                       }
                       complete=!pause && db.timeline(id).none{!it.spoken}
                   }finally{feed?.close(complete)}
@@ -359,9 +360,9 @@ class Processor:Service(){
                   val outcome=online?.await()
                   db.save(ready.copy(state=when {
                       !complete->"Audio paused"
-                      outcome!=null->outcome
+                      outcome!=null->if(cloud==null)outcome else "$outcome · ${cloud.summary()}"
                       label=="No speech detected"->label
-                      cloud!=null->"Groq ✓ ${cloud.sent}"+if(cloud.fallback.isBlank())"" else " · محلي / Local · ${cloud.fallback}"
+                      cloud!=null->cloud.summary()
                       else->"Complete"
                   }))
               }

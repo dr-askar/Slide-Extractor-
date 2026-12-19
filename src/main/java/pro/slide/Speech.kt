@@ -158,7 +158,8 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
  }
  val localModel=if(large)"Whisper Small" else "Whisper Base"
  val model=if(cloud!=null)"Groq Turbo" else localModel
- val profile="$model/${p.voice}/$from/${p.offsetMs}/${p.speed}"
+ val profileModel=if(cloud==null)model else if(cloud.allowLocal)"Groq Turbo mixed" else "Groq Turbo strict"
+ val profile="$profileModel/${p.voice}/$from/${p.offsetMs}/${p.speed}"
  val cached=db.slices(p.id).filter{it.profile==profile}.associateBy{it.sequence}
  val slices=mutableListOf<SpeechSlice>()
  var language=p.voice
@@ -184,7 +185,12 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
     if(allowed()){
        val old=cached[count]
        val slice=if(old!=null && old.startMs==start && old.endMs==end && old.overlap==overlap)old else{
-          val remote=cloud?.transcribe(samples,language)
+          val remote=cloud?.transcribe(samples,language,::allowed,progress)
+          if(!allowed())return
+          if(cloud!=null && remote==null){
+              check(cloud.allowLocal){cloud.fallback.ifBlank{"Groq · توقف التفريغ"}}
+              cloud.local++
+          }
           val result=if(remote!=null)remote to "" else{
               val engine=voice?:Voice(c,language,large).also{voice=it}
               engine.recognize(samples) to engine.detected
@@ -202,7 +208,7 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
        }
        advance(slice)
        val status=if(feed==null)"" else " · ChatGPT ✓ ${feed.saved}"
-       val source=if(cloud==null)model else "Groq ✓ ${cloud.sent}"+(if(cloud.fallback.isBlank())"" else " · $localModel · ${cloud.fallback}")
+       val source=cloud?.summary()?:model
        progress("$source · $language · "+stamp(end)+" / "+stamp(p.duration)+status)
     }
  }

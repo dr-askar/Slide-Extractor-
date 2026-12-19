@@ -30,24 +30,29 @@ import kotlinx.coroutines.*
     }
     if(value.mode>0 && live)Text(if(value.during)t("Send while recording","الإرسال أثناء التسجيل") else t("Send after recording","الإرسال بعد التسجيل"))
     if(chosen==0)return
-    val name=if(chosen==1)"Free" else "Paid"
-    var saved by remember(chosen){mutableStateOf<Credential?>(null)}
-    var key by remember(chosen){mutableStateOf("")}
+    var slot by remember(chosen){mutableIntStateOf(0)}
+    val name=(if(chosen==1)"Free" else "Paid")+(if(slot==0)"" else " ${slot+1}")
+    var allowLocal by remember(chosen){mutableStateOf(false)}
+    var loading by remember(name){mutableStateOf(true)}
+    var saved by remember(name){mutableStateOf<Credential?>(null)}
+    var key by remember(name){mutableStateOf("")}
     var during by remember(chosen){mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf(false)}
-    LaunchedEffect(chosen){saved=withContext(Dispatchers.IO){runCatching{Vault.list(c).find{it.kind==GROQ && it.name==name}}.getOrNull()}}
+    LaunchedEffect(name){saved=withContext(Dispatchers.IO){runCatching{Vault.list(c).find{it.kind==GROQ && it.name==name}}.getOrNull()};loading=false}
     AlertDialog(properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
       onDismissRequest={if(!busy)chosen=0},title={Text(labels[chosen])},
       text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-         Text(t("Send only permitted lecture audio to Groq in short clips. Slides stay local. If unavailable, Whisper continues locally.",
-             "أرسل فقط صوتاً مأذوناً بمشاركته. يستقبل Groq مقاطع صوتية قصيرة دون الصور. عند التعذّر يُستكمل التفريغ على الجهاز."))
-         Text(if(chosen==1)t("Use a free Groq account only. The app limits clips to 29 min/hour and 116 min/day. It cannot verify your plan. A paid key may incur charges.",
-            "استخدم مفتاح حساب Groq مجاني فقط. حد التطبيق ٢٩ دقيقة بالساعة و١١٦ دقيقة باليوم. لا يمكن التحقّق من خطتك وقد يُحاسبك المزوّد عند استعمال مفتاح مدفوع.")
+         Options(t("Key for this lecture","مفتاح المحاضرة"),listOf("1","2","3"),slot){if(!busy)slot=it}
+         Setting(t("Allow local Whisper if Groq stops","اسمح بالتفريغ المحلي إذا توقّف Groq"),allowLocal){allowLocal=it}
+         Text(t("Send only permitted lecture audio to Groq in short clips. Slides stay local. Short limits retry automatically. Longer stops preserve progress.",
+             "أرسل فقط صوتاً مأذوناً بمشاركته. يستقبل Groq مقاطع صوتية قصيرة دون الصور. ينتظر التطبيق عند الحد المؤقت ويحفظ التقدّم عند التوقف."))
+         Text(if(chosen==1)t("Use a free Groq account only. The app limits clips to 9 requests/minute, 96/day and 29 audio min/hour. It cannot verify your plan. A paid key may incur charges.",
+            "استخدم مفتاح حساب Groq مجاني فقط. حد التطبيق ٩ طلبات بالدقيقة و٩٦ باليوم و٢٩ دقيقة صوت بالساعة. لا يمكن التحقّق من خطتك وقد يُحاسبك المزوّد عند استعمال مفتاح مدفوع.")
             else t("Pay per use. App limit 48 audio hours per rolling 30 days, about USD 1.92 at USD 0.04/hour. Provider billing may differ.",
             "الدفع حسب الاستخدام. حد التطبيق ٤٨ ساعة صوت لكل ٣٠ يوماً، حوالي ١٫٩٢ دولار بسعر ٤ سنتات للساعة. قد تختلف الفاتورة."))
          if(live)Setting(t("Send clips while recording","أرسل المقاطع أثناء التسجيل"),during){during=it}
-         if(saved==null){
+         if(loading)CircularProgressIndicator() else if(saved==null){
             TextButton({runCatching{c.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://console.groq.com/keys")))}}){Text(t("Get a Groq key ↗","إنشاء مفتاح Groq ↗"))}
             OutlinedTextField(key,{key=it.trim()},singleLine=true,label={Text("Groq API key")},
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
@@ -63,10 +68,10 @@ import kotlinx.coroutines.*
                 val item=saved?:Credential(newId(),name,GROQ,key).also{
                     withContext(Dispatchers.IO){Vault.save(c,it)}
                 }
-                change(AudioChoice(mode,item.id,live && during));chosen=0
+                change(AudioChoice(mode,item.id,live && during,allowLocal));chosen=0
              }catch(_:Exception){error=true}finally{busy=false}
           }
-      },enabled=!busy && (saved!=null || key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126})){
+      },enabled=!busy && !loading && (saved!=null || key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126})){
           Text(t("Allow for this lecture","أوافق لهذه المحاضرة"))
       }},dismissButton={TextButton({chosen=0},enabled=!busy){Text(t("Cancel","إلغاء"))}})
 }

@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun Context.metricsFile(id:Long)=File(folder(id),"performance.csv")
 
 internal object Metrics {
- const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens,groupedCalls,singleCalls,rejectedGroups,groupedNotes,groupingEnabled,noteLanguage,sourceDurationMs"
+ const val header="stage,startMs,wallMs,cpuMs,peakPssKb,modelCalls,ocrCalls,frames,thermalMax,batteryDelta,build,device,ocrMs,outcome,"+SpeechTiming.columns+",networkMs,draftsSaved,usageReports,inputTokens,outputTokens,groupedCalls,singleCalls,rejectedGroups,groupedNotes,groupingEnabled,noteLanguage,sourceDurationMs,groqSuccess,localClips,groqWaits,groqLastReason"
  private val active=ThreadLocal<Run>()
  internal class Run(val name:String,val power:PowerManager){
     val timing=SpeechTiming()
@@ -27,6 +27,7 @@ internal object Metrics {
     val start=System.currentTimeMillis()
     val elapsed=SystemClock.elapsedRealtime()
     val cpu=Process.getElapsedCpuTime()
+    var audioStats:List<Any> = listOf("","","","")
     var models=0L
     var networkMs=0L
     var draftsSaved=0L
@@ -58,6 +59,7 @@ internal object Metrics {
     block()
     r.timing.add(mode,r.mode(),changes!=SpeechTiming.changes,samples,SystemClock.elapsedRealtime()-start,threads)
  }
+ fun groq(cloud:CloudSpeech){active.get()?.audioStats=listOf(cloud.sent,cloud.local,cloud.waits,cloud.lastReason)}
  fun frame(){active.get()?.let{it.frames++}}
  fun savedDraft(){active.get()?.let{it.draftsSaved++}}
  fun requestTime(ms:Long){active.get()?.let{it.networkMs+=ms}}
@@ -119,7 +121,7 @@ internal object Metrics {
           val report=listOf(r.networkMs,r.draftsSaved,r.usageReports,
               r.inputTokens.takeIf{r.usageReports>0},r.outputTokens.takeIf{r.usageReports>0},
               r.groupedCalls,r.singleCalls,r.rejectedGroups,r.groupedNotes,r.grouping,r.noteLanguage,r.duration)
-          append(c.metricsFile(id),(row+report).joinToString(","){it?.toString().orEmpty()})
+          append(c.metricsFile(id),(row+report+r.audioStats).joinToString(","){it?.toString().orEmpty()})
        }
     }
  }
