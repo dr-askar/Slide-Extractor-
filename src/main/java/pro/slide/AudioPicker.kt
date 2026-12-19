@@ -63,8 +63,8 @@ import kotlinx.coroutines.*
       text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
          Options(t("Key for this lecture","مفتاح المحاضرة"),listOf("1","2","3"),slot){if(!busy)slot=it}
          Setting(t("Try saved backup keys in this tier","جرّب مفاتيح احتياطية محفوظة بنفس الفئة"),backups){backups=it}
-         if(backups)Text(t("Starts with the selected key. Quotas are shared. Paid uploads with uncertain delivery are not repeated.",
-           "يبدأ بالمفتاح المختار. حدود التطبيق مشتركة. إذا انقطع الاتصال أثناء رفع مدفوع لا نكرّر الطلب تلقائياً."))
+         if(backups)Text(t("Use keys from one account. After a short shared limit, the next key retries. Long limits use local fallback if enabled. Paid uploads with uncertain delivery are not repeated.",
+           "استخدم مفاتيح من حساب واحد. بعد انتظار قصير ينتقل للمفتاح التالي. عند نفاد الحصّة لفترة طويلة يكمل محلياً إذا سمحت. إذا انقطع الاتصال أثناء رفع مدفوع لا نكرّر الطلب تلقائياً."))
          Setting(t("Allow local Whisper if Groq stops","اسمح بالتفريغ المحلي إذا توقّف Groq"),allowLocal){allowLocal=it}
          Text(t("Send only permitted lecture audio to Groq in short clips. Slides stay local. Short limits retry automatically. Longer stops preserve progress.",
              "أرسل فقط صوتاً مأذوناً بمشاركته. يستقبل Groq مقاطع صوتية قصيرة دون الصور. ينتظر التطبيق عند الحد المؤقت ويحفظ التقدّم عند التوقف."))

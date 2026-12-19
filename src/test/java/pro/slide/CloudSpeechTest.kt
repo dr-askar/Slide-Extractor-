@@ -23,6 +23,15 @@ class CloudSpeechTest {
         assertTrue(GroqRoute(2).advance("503",1,false))
         assertTrue(audioSlots(true).intersect(audioSlots(false).toSet()).isEmpty())
     }
+    @Test fun nextKeyAfterSharedWait(){
+        val r=GroqRoute(3)
+        assertTrue(r.afterLimit())
+        assertEquals(1,r.index)
+        assertTrue(r.afterLimit())
+        assertFalse(r.afterLimit())
+        assertEquals(2,r.index)
+        assertFalse(GroqRoute(1).afterLimit())
+    }
     @Test fun waitPolicy(){
         val now=10000000000L
         assertEquals(5000L,quotaDelay(List(9){Debit(now-55000,12)},now,10,false))

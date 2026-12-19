@@ -87,6 +87,12 @@ internal fun audioSlots(paid:Boolean):List<String>{
 internal class GroqRoute(private val size:Int){
     var index=0
         private set
+    // Only advance after the shared cooldown and a successful quota reservation.
+    fun afterLimit():Boolean{
+        if(index+1>=size)return false
+        index++
+        return true
+    }
     fun advance(reason:String,attempt:Int,paid:Boolean):Boolean{
         if(index+1>=size)return false
         val rejected=reason=="401" || reason=="403"
@@ -130,6 +136,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
         val boundary="sx"+UUID.randomUUID()
         val body=groqBody(boundary,samples,language)
         var attempt=0
+        var pendingLimit=false
         fun fail(reason:String):String?{
             lastReason=reason
             fallback=when(reason){
@@ -145,6 +152,10 @@ internal class CloudSpeech private constructor(private val c:Context,private val
             var delay=reserve(c,seconds,paid)
             var reason="quota"
             if(delay==0L)try{
+            if(pendingLimit){
+                if(route.afterLimit())progress("Groq · مفتاح احتياطي / Backup #$slot")
+                pendingLimit=false
+            }
             val conn=URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpsURLConnection
             try{
                 conn.instanceFollowRedirects=false
@@ -185,6 +196,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
                 delay=retryDelay(null,attempt)
             }
             if(delay<0 || attempt>=3)return fail(reason)
+            if(reason=="quota" || reason=="429")pendingLimit=true
             attempt++
             waits++
             lastReason=reason
