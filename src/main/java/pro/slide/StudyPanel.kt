@@ -10,7 +10,7 @@ import org.json.JSONArray
 internal class StudyPanel(s:Slide,drafts:Boolean,number:Int,total:Int) {
     private val info=s.studyNote(drafts)
     private var body=listOf(info.body,s.note).filter{it.isNotBlank()}.joinToString("\n\n")
-    private val meta="$number / $total     ·     "+stamp(s.time)
+    private val meta=(if(s.discussion) (if(info.arabic)"نقاش المحاضرة  ·  " else "Discussion  ·  ") else "")+"$number / $total     ·     "+stamp(s.time)
     private var part=0
     val below=body.length<=310 && body.count{it=='\n'}<=4 && info.warning.isEmpty()
     val x=if(below)17f else 532f

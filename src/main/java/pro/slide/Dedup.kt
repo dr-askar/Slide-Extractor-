@@ -131,11 +131,13 @@ class RecentSlides(private val auto:Boolean=true,private val detail:((Slide)->In
 
 // No bitmaps or frame buffers are held between iterations. A repeat keeps
 // its real timestamp so later speech is still assigned to the right topic.
-fun hideRepeats(db:Store,id:Long){
+fun hideRepeats(db:Store,id:Long,discussion:Long?=null){
 
  val edits=mutableListOf<Slide>()
- val cache=RecentSlides(db.project(id)?.auto==true,::detailPixels)
+ val auto=db.project(id)?.auto==true
+ var cache=RecentSlides(auto,::detailPixels)
  for(s in db.timeline(id)){
+   if(s.time==discussion)cache=RecentSlides(auto,::detailPixels)
    if(s.hidden)continue
    val src=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=2})?:continue
    val b=warp(src,s.crop.quad())

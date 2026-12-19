@@ -13,9 +13,9 @@ fun Slide.sourceId():String {
 }
 fun Slide.currentDraft()=draft.takeIf{it.isNotBlank() && (approved || !promptEcho(it)) && sourceKey==sourceId()}.orEmpty()
 fun Slide.approvedNote()=if(approved)currentDraft()else ""
-fun Slide.canWrite()=text.count{it.isLetter()}>3 || transcript.count{it.isLetter()}>3
+fun Slide.canWrite()=readableText().count{it.isLetter()}>3 || transcript.count{it.isLetter()}>3
 
-fun Slide.readableText()=text.takeUnless{it==stamp(time)}.orEmpty()
+fun Slide.readableText()=text.takeUnless{discussion || it==stamp(time)}.orEmpty()
 data class Review(val added:Set<String>,val omitted:Set<String>,val diverge:Boolean,
    val languageMismatch:Boolean,val meaningCheck:Boolean)
 fun review(s:Slide,draft:String,lang:String):Review{

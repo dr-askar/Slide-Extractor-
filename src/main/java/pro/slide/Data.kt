@@ -123,6 +123,15 @@ abstract class Store {
  @Transaction open fun writeBatch(items:List<Slide>){
     items.forEach{write(it)}
  }
+ @Transaction open fun saveDiscussion(cards:List<Slide>,repeats:List<Slide>){
+    val saved=cards.map{write(it)}
+    // Keep every hidden frame recoverable. A new discussion interval owns
+    // later repeats so their speech cannot leak into an earlier slide.
+    for(s in repeats){
+       val owner=saved.lastOrNull{it.time<s.time}?:continue
+       write(s.copy(repeatOf=owner.id,flag="Repeat · "+stamp(owner.time)))
+    }
+ }
  @Transaction open fun swap(a:Slide,b:Slide){
    put(a.copy(rank=b.rank)); put(b.copy(rank=a.rank))
  }

@@ -256,7 +256,7 @@ private fun Home(language:()->Unit){
  var pendingPrint by remember{mutableStateOf<Format?>(null)}
  var crop by remember{mutableStateOf(false)}
  val prefs=remember{c.getSharedPreferences("processing",0)}
- var webinar by remember(p.id){mutableStateOf(prefs.getBoolean("webinar_"+p.id,false))}
+ var webinar by remember(p.id){mutableStateOf(prefs.getBoolean("webinar_"+p.id,!p.live && !p.camera))}
  var quick by remember(p.id){mutableStateOf(prefs.getBoolean(fastKey(p.id),false))}
  var askReset by remember{mutableStateOf(false)}
  val selected=slides.find{it.id==detail}
@@ -353,7 +353,7 @@ private fun Home(language:()->Unit){
           Options(t("Spoken language","لغة المحاضر"),listOf(t("Auto","تلقائي"),"العربية","English","Deutsch","Français","Español","Türkçe"),
              codes.indexOf(p.voice).coerceAtLeast(0)){lastVoice=codes[it];update(p.copy(voice=lastVoice))}
        }
-       if(!p.audioOnly && p.auto && p.crop.isEmpty())Setting(t("Separate webcam beside slides","كاميرا المحاضر بجانب الشرائح"),webinar){
+       if(!p.audioOnly && p.auto && p.crop.isEmpty())Setting(t("Detect a separate webcam","اكتشاف كاميرا المحاضر تلقائياً"),webinar){
           webinar=it;prefs.edit().putBoolean("webinar_"+p.id,it).apply()
        }
        if(webinar && p.auto && p.crop.isEmpty() && !p.audioOnly)Text(t("Turn off for side-by-side clinical images.","أوقفه عند مقارنة صور طبية متجاورة."),style=MaterialTheme.typography.bodySmall)
@@ -473,7 +473,7 @@ private fun Home(language:()->Unit){
                       s.approved->t("Reviewed ✓","معتمدة ✓")
                       else->t("Review draft","مراجعة المسودة")
                    },Modifier.padding(horizontal=8.dp,vertical=2.dp),fontSize=12.sp,color=sea)
-                   if(s.flag.isNotBlank() || s.quality<55)Text(s.flag.ifBlank{"OCR ?"},Modifier.padding(horizontal=8.dp),fontSize=11.sp,color=sea)
+                   if(s.flag.isNotBlank() || s.quality<55)Text(if(s.discussion)t("Discussion","نقاش المحاضرة") else s.flag.ifBlank{"OCR ?"},Modifier.padding(horizontal=8.dp),fontSize=11.sp,color=sea)
                  }
               }
            }

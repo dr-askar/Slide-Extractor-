@@ -9,12 +9,16 @@ internal class WebinarBounds {
     private var last:Strip?=null
     private var prev:IntArray?=null
     private var moving=false
+    private var locked:Strip?=null
+    private var quiet=0
 
     fun read(a:IntArray,aspect:Float):List<Float>? {
         val old=last
         val b=prev
         prev=a
         last=null
+        val lock=locked
+        locked=null
         if(aspect !in 1.48f..2.6f)return null
         val light=IntArray(W)
         for(i in a.indices)if(a[i]>50)light[i%W]++
@@ -34,23 +38,42 @@ internal class WebinarBounds {
         if(opposite.sumOf{light[it]}>24)return full
         val side=0 until room-3
         val width=(side.lastOrNull{light[col(it)]>=12}?:-1)+1
+        // Preserve the learned slide edges even when the speaker changes
+        // from portrait to landscape. Check the entire gutter on every frame.
+        val aligned=lock!=null && abs(lock.l-l)<=2 && abs(lock.r-r)<=2 &&
+            (lock.tile>0)==onRight
+        if(aligned && lock!=null && room>=12){
+            val limit=minOf(room-6,86)
+            val outside=(0 until H).any{y->
+                val start=if(y<minOf(60,lock.h+4))limit else 0
+                (start until room-3).any{x->a[y*W+col(x)]>50}
+            }
+            if(!outside && width<=limit && (width>=24 || quiet<36)){
+                quiet=if(width>=24)0 else quiet+1
+                last=lock
+                locked=lock
+                moving=true
+                return box(lock.l,lock.r)
+            }
+        }
+        quiet=0
         if(width==0){
             if(side.sumOf{light[col(it)]}>24)return full
             moving=false
         }else{
-            if(width !in 40..86 || room-width<6)return full
+            if(width !in 30..86 || room-width<6)return full
             var height=0
             var rows=0
             var stray=0
             for(y in 0 until H){
                 var n=0
                 for(x in side)if(a[y*W+col(x)]>50){
-                    if(x>width+1)stray++ else n++
+                    if(x>width+1 && (x>room-6 || x>width+20 || y<20))stray++ else n++
                 }
                 if(n>=10){height=y+1;rows++}else stray+=n
             }
             if(stray>32 || height !in 24..60 || rows<height-3 ||
-                height.toFloat()/width !in .38f.. .82f)return full
+                height.toFloat()/width !in .38f..1.04f)return full
             val strip=Strip(l,r,if(onRight)width else -width,height)
             last=strip
             val stable=old!=null && abs(strip.l-old.l)<=2 && abs(strip.r-old.r)<=2 &&
@@ -65,7 +88,11 @@ internal class WebinarBounds {
                 if(changes in 12..width*height/2)moving=true
             }
             if(!moving)return full
+            locked=strip
         }
+        return box(l,r)
+    }
+    private fun box(l:Int,r:Int):List<Float>{
         val x0=maxOf(0,l-3)/W.toFloat()
         val x1=minOf(W,r+3)/W.toFloat()
         return listOf(x0,0f,x1,0f,x1,1f,x0,1f)

@@ -182,7 +182,17 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
    Box{
       Button({open=true}){Text(t("Export  ▾","تصدير  ▾"))}
       DropdownMenu(open,{open=false}){
-         formats.forEach{f->DropdownMenuItem(text={Text(if(f==Format.DRAFTS)t(f.label,"PDF + مسودات الذكاء الاصطناعي")else f.label)},onClick={open=false;save(f)})}
+         formats.forEach{f->DropdownMenuItem(text={Text(when(f){
+            Format.DRAFTS->t("PDF with AI drafts","PDF مع المسودات")
+            Format.STUDY->t("PDF with reviewed notes or excerpts","PDF مع الملاحظات المعتمدة أو مقتطفات")
+            Format.PDF->t("Slides only · PDF","الشرائح فقط · PDF")
+            Format.TXT->t("Full transcript · TXT","التفريغ الكامل · TXT")
+            Format.FOUR->t("4 slides per page","٤ شرائح في الصفحة")
+            Format.SIX->t("6 slides per page","٦ شرائح في الصفحة")
+            Format.INK->t(f.label,"توفير الحبر")
+            Format.CLEAN->t(f.label,"سبورة بيضاء")
+            else->f.label
+         })},onClick={open=false;save(f)})}
       }
    }
 }

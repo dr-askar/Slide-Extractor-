@@ -310,7 +310,12 @@ class Processor:Service(){
                        nm.notify(23,notification(it))
                     } }
                  }
-                 if(db.project(id)?.state=="Complete" && !pause) stage("dedup"){hideRepeats(db,id)}
+                 if(db.project(id)?.state=="Complete" && !pause) stage("dedup"){
+                    val end=db.project(id)?:return@stage
+                    val discussion=discussionStart(db.timeline(id),end.duration)
+                    hideRepeats(db,id,discussion)
+                    if(discussion!=null && end.voice!="off")discussionSections(this@Processor,end,db,discussion)
+                 }
               }
            }
            val ready=db.project(id)?:return@launch
@@ -367,9 +372,9 @@ class Processor:Service(){
    val dir=folder(p.id)
    val quick=!p.live && getSharedPreferences("processing",0).getBoolean(fastKey(p.id),false)
    val gate=Gate(if(p.camera)1000 else 680)
-   val webinar=getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,false)
+   val webinar=getSharedPreferences("processing",0).getBoolean("webinar_"+p.id,!p.live && !p.camera)
    val deck=if(webinar)WebinarBounds() else null
-   val layout=Layout(webinar)
+   val layout=Layout(webinar && getSharedPreferences("processing",0).contains("webinar_"+p.id))
    var prior=db.last(p.id)
    val manual=if(p.camera && p.auto && p.crop.isEmpty()) {
       runCatching {
@@ -454,6 +459,13 @@ class Processor:Service(){
               crop=if(manual!=full)manual.joinToString(",") else if(panel!=full)panel.joinToString(",") else listOf(r.left/W.toFloat(),0f,r.right/W.toFloat(),0f,
                  r.right/W.toFloat(),1f,r.left/W.toFloat(),1f).joinToString(","),
               flag=if(panel!=full||r.left!=0||r.right!=W)"Auto crop" else if(r.mask!=0L)"Motion mask" else "")
+         }
+         // A first frame may have been accepted before motion confirmed
+         // the webcam. Save the verified crop with its matching raw frame.
+         if(wide!=null && wide!=full && !gate.probing && !empty && active?.crop?.quad()==full){
+            active=active?.copy(crop=wide.joinToString(","),flag="Auto crop")
+            activeTile=null
+            best=-1.0
          }
          val s=active
          if(s!=null && !empty && !gate.probing){
