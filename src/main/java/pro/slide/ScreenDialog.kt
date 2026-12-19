@@ -65,6 +65,7 @@ private fun audioSources(c:Context):List<SourceApp>{
  val scope=rememberCoroutineScope()
  var title by rememberSaveable{mutableStateOf("")}
  var lang by rememberSaveable{mutableStateOf("eng+ara")}
+ var audioChoice by rememberAudioChoice()
  var speech by rememberSaveable{mutableStateOf("auto")}
  var mode by rememberSaveable{mutableIntStateOf(0)}
  var pkg by rememberSaveable{mutableStateOf("")}
@@ -82,7 +83,7 @@ private fun audioSources(c:Context):List<SourceApp>{
         busy=true
         try{
            withContext(Dispatchers.IO){db.save(project)}
-           c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data))
+           c.startForegroundService((if(mode==2)audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data).putExtra("finishAudio",true)))
            opened(project.id)
         }catch(e:Exception){
            withContext(Dispatchers.IO){db.remove(project.id)}
@@ -121,8 +122,9 @@ private fun audioSources(c:Context):List<SourceApp>{
         "فعّل عرض الترجمة في زوم وثبّتها ضمن الربع السفلي. سيُستثنى الربع من مقارنة الشرائح. بعد الإيقاف اختر «قراءة الترجمة» وحدّد سطورها. تُحفظ صور الشريط محلياً لحين القراءة أو الحذف."),
         style=MaterialTheme.typography.bodySmall)
      if(mode==2){
-        Text(t("Choose the same app here and in the system prompt. Only allowed playback from this app is captured. Call audio is blocked by Android. No microphone. Audio stays private until transcribed or deleted.",
-           "اختر نفس التطبيق هنا وفي نافذة المشاركة. يُلتقط صوت الوسائط المسموح من التطبيق المحدد فقط. أندرويد يحجب صوت المكالمات. لا نستخدم الميكروفون. يبقى الصوت محلياً لحين التفريغ أو الحذف."),style=MaterialTheme.typography.bodySmall)
+        Text(t("Choose the same app here and in the system prompt. Only allowed playback from this app is captured. Call audio is blocked by Android. No microphone. Audio is saved until project deletion. Transcription finishes automatically.",
+           "اختر نفس التطبيق هنا وفي نافذة المشاركة. يُلتقط صوت الوسائط المسموح من التطبيق المحدد فقط. أندرويد يحجب صوت المكالمات. لا نستخدم الميكروفون. يُحفظ الصوت حتى حذف المشروع ويُستكمل التفريغ تلقائياً."),style=MaterialTheme.typography.bodySmall)
+        AudioPicker(audioChoice,true){audioChoice=it}
         SourcePicker(pkg){pkg=it}
         SpokenLang(speech){if(it=="off")mode=0 else speech=it}
      }

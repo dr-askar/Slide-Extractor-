@@ -1,0 +1,142 @@
+package pro.slide
+
+import android.content.*
+import java.io.*
+import java.net.URL
+import java.nio.*
+import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.serialization.json.*
+
+internal const val GROQ="Groq Audio"
+internal data class AudioChoice(val mode:Int=0,val keyId:String="",val during:Boolean=false):java.io.Serializable{
+    fun attach(i:Intent):Intent=i.putExtra("audioMode",mode).putExtra("groqId",keyId).putExtra("during",during)
+}
+internal data class Debit(val at:Long,val seconds:Int)
+internal fun quotaOk(history:List<Debit>,now:Long,seconds:Int,paid:Boolean):Boolean{
+    if(seconds !in 10..25)return false
+    val day=history.filter{now-it.at<86400000L}
+    val hour=day.filter{now-it.at<3600000L}
+    if(paid)return history.filter{now-it.at<30L*86400000}.sumOf{it.seconds}+seconds<=172800
+    return day.size<96 && hour.count{now-it.at<60000}<9 &&
+        hour.sumOf{it.seconds}+seconds<=1740 && day.sumOf{it.seconds}+seconds<=6960
+}
+
+// Charge locally before writing any network bytes, including uncertain failures.
+// Never assume a key belongs to a free organization or upgrade the selected tier.
+@Synchronized private fun reserve(c:Context,seconds:Int,paid:Boolean):Boolean{
+    val prefs=c.getSharedPreferences("audio-usage",0)
+    val now=System.currentTimeMillis()
+    val key=if(paid)"paid" else "free"
+    val entries=prefs.getString(key,"").orEmpty().split(';').filter{it.isNotBlank()}.map{
+        Debit(it.substringBefore(':').toLong(),it.substringAfter(':').toInt())
+    }.filter{now-it.at<(if(paid)30L else 1L)*86400000L}
+    if(!quotaOk(entries,now,seconds,paid))return false
+    return prefs.edit().putString(key,(entries+Debit(now,seconds)).joinToString(";"){"${it.at}:${it.seconds}"}).commit()
+}
+internal fun waveHeader(size:Int):ByteArray=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply{
+    put("RIFF".toByteArray());putInt(36+size);put("WAVEfmt ".toByteArray())
+    putInt(16);putShort(1);putShort(1);putInt(16000);putInt(32000);putShort(2);putShort(16)
+    put("data".toByteArray());putInt(size)
+}.array()
+internal fun groqBody(boundary:String,samples:FloatArray,language:String):ByteArray{
+    require(samples.size in 1..400000)
+    val out=ByteArrayOutputStream()
+    fun line(s:String){out.write((s+"\r\n").toByteArray())}
+    fun field(name:String,value:String){
+        line("--$boundary");line("Content-Disposition: form-data; name=\"$name\"");line("");line(value)
+    }
+    field("model","whisper-large-v3-turbo")
+    field("response_format","json")
+    if(language in setOf("ar","en","de","tr","es","fr"))field("language",language)
+    line("--$boundary");line("Content-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"")
+    line("Content-Type: audio/wav");line("")
+    out.write(waveHeader(samples.size*2))
+    val buf=ByteBuffer.allocate(samples.size*2).order(ByteOrder.LITTLE_ENDIAN)
+    for(v in samples)buf.putShort((v.coerceIn(-1f,1f)*32767).toInt().toShort())
+    out.write(buf.array());line("");line("--$boundary--")
+    return out.toByteArray()
+}
+internal fun groqText(body:String):String{
+    val text=Json.parseToJsonElement(body).jsonObject["text"]?.jsonPrimitive
+    require(text!=null && text.isString && text.content.isNotBlank())
+    return text.content.trim()
+}
+
+internal class CloudSpeech private constructor(private val c:Context,private val secret:String,
+    private val paid:Boolean,val during:Boolean){
+    var sent=0
+    var fallback=""
+    private var blocked=false
+    companion object{
+        fun open(c:Context,i:Intent?):CloudSpeech?{
+            if(!BuildConfig.ASSISTED || i==null)return null
+            val mode=i.getIntExtra("audioMode",0)
+            if(mode !in 1..2)return null
+            val id=i.getStringExtra("groqId")
+            val key=runCatching{Vault.list(c).single{it.kind==GROQ && it.id==id}}.getOrNull()?:return null
+            return CloudSpeech(c,key.secret,mode==2,i.getBooleanExtra("during",false))
+        }
+    }
+    fun transcribe(samples:FloatArray,language:String):String?{
+        if(blocked)return null
+        return try{
+            val seconds=maxOf(10,(samples.size+15999)/16000)
+            val boundary="sx"+UUID.randomUUID()
+            val body=groqBody(boundary,samples,language)
+            if(!reserve(c,seconds,paid)){fallback="Quota · الحصة";return null}
+            val conn=URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpsURLConnection
+            try{
+                conn.instanceFollowRedirects=false
+                conn.connectTimeout=8000;conn.readTimeout=16000
+                conn.requestMethod="POST";conn.doOutput=true
+                conn.setRequestProperty("Authorization","Bearer $secret")
+                conn.setRequestProperty("Content-Type","multipart/form-data; boundary=$boundary")
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use{it.write(body)}
+                val code=conn.responseCode
+                if(code!=200){
+                    fallback=when(code){401,403->"Key · المفتاح";429->"Quota · الحصة";else->"Groq $code"}
+                    blocked=true
+                    return null
+                }
+                groqText(conn.inputStream.bufferedReader().use{it.readText()}).also{sent++}
+            }finally{conn.disconnect()}
+        }catch(_:Exception){blocked=true;fallback="Offline · محلي";null}
+    }
+}
+
+// A disk reader follows an independent recorder. No network backpressure
+// on AudioRecord. Final alignment replays the same 100 ms PCM blocks.
+internal class LiveTail(c:Context,p:Project,db:Store,cloud:CloudSpeech):AutoCloseable {
+    @Volatile private var stop=false
+    private val worker=kotlin.concurrent.thread(name="SlideSpeechTail"){
+        try{
+            val file=c.recording(p)
+            while(!stop && !file.exists())Thread.sleep(150)
+            if(stop)return@thread
+            val start=youtubeLink(p.uri)?.start?:0L
+            val profile="Groq Turbo/${p.voice}/0/${p.offsetMs}/${p.speed}"
+            var count=0
+            val stream=AcousticTimeline(p.speed.toDouble()){a,b,samples,overlap->
+                if(!stop && !Processor.pause){
+                    val result=cloud.transcribe(samples,p.voice)
+                    if(result!=null)db.checkpoint(SpeechSlice(p.id,count,a,b,result,overlap,profile,""))
+                    Processor.captureAudio.value="Audio ✓ · Groq ${cloud.sent} "+cloud.fallback
+                }
+                count++
+            }
+            RandomAccessFile(file,"r").use{input->
+                val buf=ByteArray(3200)
+                val data=ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+                while(!stop && !Processor.pause){
+                    if(input.length()-input.filePointer<buf.size){Thread.sleep(150);continue}
+                    val at=start+(input.filePointer/32.0*p.speed).toLong()
+                    input.readFully(buf);data.rewind()
+                    stream.add(at,FloatArray(1600){data.short/32768f})
+                }
+            }
+        }catch(_:Exception){Processor.captureAudio.value="Audio · التفريغ بعد الإيقاف"}
+    }
+    override fun close(){stop=true;worker.join()}
+}

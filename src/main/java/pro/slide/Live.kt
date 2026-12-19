@@ -151,6 +151,13 @@ private class Playback(c:Context,p:Project,projection:MediaProjection,app:String
    val file=c.recording(p)
    var rec:AudioRecord?=null
    var audible=false
+   var warned=false
+   fun alert(){
+      Processor.captureAudio.value="No audio · لا صوت"
+      if(warned)return
+      warned=true
+      Handler(Looper.getMainLooper()).post{c.message("No audio yet · لم يصل صوت. تحقق من التطبيق أو استخدم تسجيل الجهاز")}
+   }
    try{
      if(c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
         return@thread
@@ -172,18 +179,19 @@ private class Playback(c:Context,p:Project,projection:MediaProjection,app:String
        input.startRecording()
        file.outputStream().buffered().use{out->
          while(!stop && file.parentFile!!.usableSpace>100L*1024*1024){
+           if(!audible && !warned && SystemClock.elapsedRealtime()-begin>12000)alert()
            val n=input.read(buf,0,buf.size,AudioRecord.READ_NON_BLOCKING)
            if(n<0)break
            if(n==0){Thread.sleep(25);continue}
-           if(!audible && audiblePcm(buf,n))audible=true
+           if(!audible && audiblePcm(buf,n)){audible=true;Processor.captureAudio.value="Audio ✓"}
            out.write(buf,0,n)
          }
        }
      }
    }catch(_:SecurityException){
-     file.delete()
+     if(!audible)file.delete()
      Handler(Looper.getMainLooper()).post{c.message("Audio permission lost · أُلغي إذن الصوت")}
-   }catch(_:Exception){file.delete()}finally{
+   }catch(_:Exception){alert()}finally{
      rec?.release()
      if(!audible)file.delete()
    }

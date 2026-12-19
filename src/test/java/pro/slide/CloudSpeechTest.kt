@@ -1,0 +1,56 @@
+package pro.slide
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.*
+import kotlin.math.sin
+
+class CloudSpeechTest {
+    @Test fun rollingLimits(){
+        val now=10000000000L
+        assertTrue(quotaOk(emptyList(),now,25,false))
+        assertFalse(quotaOk(List(9){Debit(now,12)},now,10,false))
+        assertTrue(quotaOk(List(9){Debit(now-60000,12)},now,10,false))
+        assertFalse(quotaOk(List(96){Debit(now-3600001,12)},now,10,false))
+        assertFalse(quotaOk(List(69){Debit(now-60001,25)},now,16,false))
+        assertTrue(quotaOk(List(69){Debit(now-60001,25)},now,15,false))
+        assertTrue(quotaOk(List(96){Debit(now-86400000,25)},now,25,false))
+        assertFalse(quotaOk(List(6912){Debit(now,25)},now,10,true))
+        assertTrue(quotaOk(List(6912){Debit(now-30L*86400000,25)},now,10,true))
+        assertFalse(quotaOk(emptyList(),now,26,true))
+    }
+    @Test fun packet(){
+        val bytes=groqBody("test",floatArrayOf(-1f,0f,.5f,1f),"ar")
+        val body=bytes.toString(Charsets.ISO_8859_1)
+        assertTrue(body.contains("name=\"language\"\r\n\r\nar\r\n"))
+        assertTrue(body.contains("whisper-large-v3-turbo"))
+        assertTrue(body.endsWith("\r\n--test--\r\n"))
+        val i=body.indexOf("RIFF")
+        val buffer=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(44,buffer.getInt(i+4))
+        assertEquals(16000,buffer.getInt(i+24))
+        assertEquals(8,buffer.getInt(i+40))
+        assertEquals(-32767,buffer.getShort(i+44).toInt())
+        assertFalse(groqBody("b",floatArrayOf(1f),"auto").decodeToString().contains("language"))
+        assertEquals("الشرح",groqText("""{"text":" الشرح "}"""))
+        assertTrue(runCatching{groqText("""{"error":"quota"}""")}.isFailure)
+    }
+    @Test fun liveAndFinalUseIdenticalWindows(){
+        fun run(finish:Boolean):List<String>{
+            val blocks=mutableListOf<String>()
+            val clock=AcousticTimeline(1.25){start,end,a,overlap->
+                blocks.add("$start/$end/${a.contentHashCode()}/$overlap")
+            }
+            repeat(620){i->
+                clock.add(7000L+125*i,FloatArray(1600){(.3*sin((i*1600+it)*0.07)).toFloat()})
+            }
+            if(finish)clock.finish()
+            return blocks
+        }
+        val live=run(false)
+        val final=run(true)
+        assertTrue(live.size>=2)
+        assertEquals(live,final.take(live.size))
+        assertEquals(live.size+1,final.size)
+    }
+}

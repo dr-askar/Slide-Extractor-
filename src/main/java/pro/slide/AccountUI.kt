@@ -102,7 +102,7 @@ import kotlinx.coroutines.*
         confirmButton={TextButton({welcome=false;prefs.edit().putBoolean("welcome",true).apply()}){Text(t("OK","حسناً"))}})
 }
 
-@Composable internal fun BatchButton(project:Project,before:Boolean,started:()->Unit){
+@Composable internal fun BatchButton(project:Project,before:Boolean,audio:AudioChoice=AudioChoice(),started:()->Unit){
     var open by remember{mutableStateOf(false)}
     val label=if(before)t("Continue to study notes","متابعة إلى إعداد الملاحظات")
         else t("Study notes","صياغة الملاحظات")
@@ -129,7 +129,7 @@ import kotlinx.coroutines.*
     var loading by remember{mutableStateOf(false)}
     val local=remember{c.activeWriter()}
     LaunchedEffect(reload){
-        keys=withContext(Dispatchers.IO){runCatching{Vault.list(c)}.getOrDefault(emptyList())}
+        keys=withContext(Dispatchers.IO){runCatching{Vault.list(c).filterNot{it.kind==GROQ}}.getOrDefault(emptyList())}
         selected=keys.firstOrNull{it.id==selected}?.id?:keys.firstOrNull{!smart || it.plan}?.id.orEmpty()
     }
     val account=keys.find{it.id==selected}
@@ -165,7 +165,7 @@ import kotlinx.coroutines.*
     AlertDialog(onDismissRequest={open=false},title={Text(if(simple)t("Study notes","ملاحظات الدراسة") else if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
        text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)){
          if(simple){
-            Text(if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
+            Text(if(audio.mode!=0 && canStream)t("Groq transcribes the audio. ChatGPT receives the text.","يفرّغ Groq الصوت ويتلقى ChatGPT النص.") else if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
             Options(t("Notes language","لغة الملاحظات"),langs,language){language=it}
             if(account?.plan==true){
                 Text("ChatGPT · "+account.name)
@@ -202,7 +202,7 @@ import kotlinx.coroutines.*
             if(online)Text(account?.kind+" · "+account?.name+"\n"+model)
          }
          if(simple){
-            Text(t("Uses your ChatGPT plan. Only send content you may share. Slide text and transcripts for this lecture are sent in groups of up to four. Failed groups may use extra requests. The provider may retain text. Audio, video and images stay on your device.","يُرسل نص الشرائح والتفريغ لهذه المحاضرة إلى ChatGPT ضمن مجموعات من أربع شرائح كحد أقصى. قد تُعاد الطلبات وتُستهلك حصة إضافية من اشتراكك. أرسل فقط ما يحق لك مشاركته. قد يُحتفظ بالنص. تبقى الصور والصوت والفيديو على جهازك."),style=MaterialTheme.typography.bodySmall)
+            Text(t("Uses your ChatGPT plan. Only send content you may share. Slide text and transcripts for this lecture are sent in groups of up to four. Failed groups may use extra requests. The provider may retain text. ChatGPT receives no audio, video or images.","يُرسل نص الشرائح والتفريغ لهذه المحاضرة إلى ChatGPT ضمن مجموعات من أربع شرائح كحد أقصى. قد تُعاد الطلبات وتُستهلك حصة إضافية من اشتراكك. أرسل فقط ما يحق لك مشاركته. قد يُحتفظ بالنص. لا يتلقى ChatGPT الصور أو الصوت أو الفيديو."),style=MaterialTheme.typography.bodySmall)
          }else{
          if(smart){
             Text(t("ChatGPT plan for all pending notes. No Qwen or API fallback.","اشتراك ChatGPT لكل المسودات المطلوبة دون Qwen أو تحويل إلى API."))
@@ -216,7 +216,7 @@ import kotlinx.coroutines.*
             if(canStream && pipeline)Text(t("Only finished intervals are sent while Whisper continues.",
               "تُرسل نصوص المقاطع المكتملة أثناء متابعة التفريغ محلياً."))
             if(before && project.voice!="off"){
-                if(!consent && c.qualitySpeech())Row{
+                if(audio.mode!=0)Text("Groq · Whisper Large V3 Turbo") else if(!consent && c.qualitySpeech())Row{
                     Checkbox(fast,{fast=it})
                     Text(t("Fast local speech · Whisper Base (may miss terms)","تفريغ محلي سريع · Whisper Base (قد يخطئ بالمصطلحات)"))
                 }else Text(if(fast)"Whisper Base" else if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
@@ -241,8 +241,8 @@ import kotlinx.coroutines.*
          else Text(t("Skips current drafts and approved slides. Pause between requests. Run again to continue missing drafts.",
             "يتجاوز المسودات الحالية والشرائح المعتمدة. التوقف بين الطلبات. أعد التشغيل لاستكمال الناقص."))
          if(online){
-            Text(t("One consent covers all eligible slides, including new ones extracted in this run. OCR and speech text including repeat visits go to the selected provider. Long slides may require several requests. No video, audio or images.",
-               "موافقة واحدة لكل الشرائح المؤهّلة، بما فيها المستخرجة في هذه الجولة. يُرسل نص الشريحة والتفريغ بما فيه تكرار الشرح للمزوّد المحدّد. قد تحتاج الشريحة الطويلة عدة طلبات. لا تُرسل ملفات الصوت أو الفيديو أو الصور."))
+            Text(t("One consent covers all eligible slides, including new ones extracted in this run. OCR and speech text including repeat visits go to the selected provider. Long slides may require several requests. The notes provider receives no video, audio or images.",
+               "موافقة واحدة لكل الشرائح المؤهّلة، بما فيها المستخرجة في هذه الجولة. يُرسل نص الشريحة والتفريغ بما فيه تكرار الشرح للمزوّد المحدّد. قد تحتاج الشريحة الطويلة عدة طلبات. لا يتلقى مزوّد الملاحظات ملفات الصوت أو الفيديو أو الصور."))
             Text(t("Only send authorised content. The provider may retain it. Plan usage or charges apply. OpenRouter routes text to other model providers.",
                "أرسل فقط ما يحق لك مشاركته. قد يحتفظ المزوّد بالنص. تُستهلك حصّة أو رصيد وقد تُحتسب رسوم. يمرّر OpenRouter النص لمزوّدين آخرين."))
          }
@@ -258,7 +258,7 @@ import kotlinx.coroutines.*
                 .putExtra("noteScope",NoteScope.entries[target].name)
                 .putExtra("lang",listOf("source","ar","en","de")[language])
               if(online)intent.putExtra("account",selected).putExtra("model",model)
-              try{c.startForegroundService(intent);open=false;started()}
+              try{c.startForegroundService(audio.attach(intent));open=false;started()}
               catch(e:Exception){c.message(if(ar)"تعذّر بدء المهمة" else "Could not start")}
            }
        },enabled=valid){Text(if(!consent && !simple)t("Review","مراجعة")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},

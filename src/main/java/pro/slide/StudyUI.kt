@@ -33,7 +33,7 @@ val languages=listOf("ara" to "العربية","eng" to "English","deu" to "Deut
 }
 
 @Composable fun SpokenLang(code:String,set:(String)->Unit){
-  Setting(t("Transcribe & summarize locally","تفريغ الصوت وتلخيصه على الجهاز"),code!="off"){set(if(it)"auto" else "off")}
+  Setting(t("Transcribe audio","تفريغ الصوت"),code!="off"){set(if(it)"auto" else "off")}
   if(code=="off")return
   Text(t("Choose the main spoken language. Auto may lock after 3–5 windows.","اختر لغة الشرح الأساسية حتى مع المصطلحات الإنكليزية. التلقائي يحاول تثبيت اللغة بعد ٣ إلى ٥ مقاطع."),style=MaterialTheme.typography.bodySmall)
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){

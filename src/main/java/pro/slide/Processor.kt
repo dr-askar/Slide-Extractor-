@@ -183,6 +183,7 @@ fun rendered(s:Slide):Bitmap=warp(requireNotNull(BitmapFactory.decodeFile(s.path
 
 class Processor:Service(){
  companion object {
+    val captureAudio=MutableStateFlow("")
     val probeLabel=MutableStateFlow("")
     val exporting=MutableStateFlow(false)
     val exportLabel=MutableStateFlow("")
@@ -226,7 +227,7 @@ class Processor:Service(){
       if(liveMode) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else if(Build.VERSION.SDK_INT>=35)
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
    val restart=canReplay(i?.action,liveMode)
-   running.value=id; pause=false
+   captureAudio.value="Audio …";running.value=id; pause=false
    scope.launch {
       val lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"slide:decode")
       lock.setReferenceCounted(false)
@@ -253,6 +254,8 @@ class Processor:Service(){
            }finally{probeLabel.value=""}
            return@launch
         }
+        val cloud=CloudSpeech.open(this@Processor,i)
+        val autoAudio=liveMode && p.playbackPackage!=null && i?.getBooleanExtra("finishAudio",false)==true
         fun stage(name:String,block:()->Unit)=Metrics.stage(this@Processor,id,name,{pause},block)
         try{
            if(i?.action=="export"){
@@ -298,15 +301,19 @@ class Processor:Service(){
               if(p.audioOnly){
                  if(p.pos<p.duration)stage("sections"){audioSections(this@Processor,p,db)}
               }else {
-                 if(i?.action!="read" && (liveMode || p.duration==0L || p.pos<p.duration))stage(if(liveMode)"capture" else "video"){process(p,db,consent)}
+                 if(i?.action!="read" && (liveMode || p.duration==0L || p.pos<p.duration))stage(if(liveMode)"capture" else "video"){
+                     val listener=if(autoAudio && cloud?.during==true)LiveTail(this@Processor,p,db,cloud) else null
+                     try{process(p,db,consent)}finally{listener?.close()}
+                 }
                  val captured=db.project(id)?:return@launch
-                 if(captured.live && captured.ocr && db.pendingOcr(id)>0){
+                 if(captured.live && (captured.ocr && db.pendingOcr(id)>0 || autoAudio)){
+                    val readSlides=captured.ocr && db.pendingOcr(id)>0
                     liveMode=false
                     pause=false
                     val message=notification("Reading captured slides")
                     startForeground(23,message,if(Build.VERSION.SDK_INT>=35)
                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    stage("captureOCR"){ readCaptured(this@Processor,captured,db,{!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){
+                    if(readSlides)stage("captureOCR"){ readCaptured(this@Processor,captured,db,{!pause && power.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE}){
                        nm.notify(23,notification(it))
                     } }
                  }
@@ -319,7 +326,11 @@ class Processor:Service(){
               }
            }
            val ready=db.project(id)?:return@launch
-           if(!pause && ready.voice!="off" && (i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
+           val recorded=autoAudio && recording(ready).length()>=8000 && db.timeline(id).isNotEmpty()
+           if(autoAudio && !recorded && recording(ready).length()<8000){
+               db.save(ready.copy(state="No audio · لم يصل صوت، اربط تسجيلاً"))
+           }
+           if(!pause && ready.voice!="off" && (recorded || i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
               val large=qualitySpeech() && !fastPlanSpeech(i?.getStringExtra("batch"),i?.getBooleanExtra("fastSpeech",false)==true)
               val pipeline=BuildConfig.ASSISTED && i?.action=="extractBatch" &&
@@ -332,8 +343,8 @@ class Processor:Service(){
                   }}
                   var complete=false
                   try{
-                      stage("speech-"+(if(large)"small" else "base")+"-"+ready.voice){
-                          speech(this@Processor,ready,db,{!pause},large,feed){status->
+                      stage("speech-"+(if(cloud!=null)"groq" else if(large)"small" else "base")+"-"+ready.voice){
+                          speech(this@Processor,ready,db,{!pause},large,feed,cloud,ready.live){status->
                               label=status;db.save(ready.copy(state=status));nm.notify(23,notification(status))
                           }
                       }
@@ -344,6 +355,7 @@ class Processor:Service(){
                       !complete->"Audio paused"
                       outcome!=null->outcome
                       label=="No speech detected"->label
+                      cloud!=null->"Groq ✓ ${cloud.sent}"+if(cloud.fallback.isBlank())"" else " · محلي / Local · ${cloud.fallback}"
                       else->"Complete"
                   }))
               }
@@ -479,7 +491,7 @@ class Processor:Service(){
          tail=ms
          if(SystemClock.elapsedRealtime()-lastProgress>1000){
            lastProgress=SystemClock.elapsedRealtime()
-           val label=if(p.live)"Screen capture · "+stamp(ms) else stamp(ms)+" / "+stamp(p.duration)
+           val label=if(p.live)"Screen · "+stamp(ms)+(if(p.playbackPackage!=null)" · "+captureAudio.value else "") else stamp(ms)+" / "+stamp(p.duration)
            db.save(saved.copy(state=label))
            nm.notify(23,notification(label))
          }

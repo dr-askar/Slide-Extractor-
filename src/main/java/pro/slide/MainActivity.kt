@@ -91,6 +91,7 @@ private fun Home(language:()->Unit){
  var showLink by rememberSaveable{mutableStateOf(initial!=null)}
  var link by rememberSaveable{mutableStateOf(initial.orEmpty().take(8192))}
  var ocrLang by rememberSaveable{mutableStateOf("eng+ara")}
+ var youtubeAudio by rememberAudioChoice()
  var voice by rememberSaveable{mutableStateOf("off")}
  var askPhotos by rememberSaveable{mutableStateOf(false)}
  val photos=rememberLauncherForActivityResult(StartActivityForResult()){res->
@@ -130,7 +131,8 @@ private fun Home(language:()->Unit){
          id=project.id
          showLink=false
          try{
-            c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data))
+            c.startForegroundService(youtubeAudio.attach(Intent(c,Processor::class.java).putExtra("id",project.id).putExtra("consent",data).putExtra("finishAudio",true)))
+            youtubeAudio=AudioChoice()
          }catch(e:Exception){c.message(e.message?:"Capture unavailable")}
       }
     }
@@ -157,6 +159,7 @@ private fun Home(language:()->Unit){
     })
  }
  LaunchedEffect(showLink,showScreen){
+    if(!showLink)youtubeAudio=AudioChoice()
     if((showLink || showScreen) && Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
        permissionForCapture.launch(android.Manifest.permission.POST_NOTIFICATIONS)
  }
@@ -173,9 +176,10 @@ private fun Home(language:()->Unit){
        listOf(1f,1.25f,1.5f,1.75f,2f).forEach{v->FilterChip(speed==v,{speed=v},{Text("$v×")})}
      }
      ReadingLang(ocrLang){ocrLang=it}
-     SpokenLang(voice){voice=it}
-     if(voice!="off")Text(t("For speech use 1×. Text recognition runs after sharing stops. Android requires audio permission. Only permitted YouTube app playback is captured, never the microphone. A private audio file stays until transcription or deletion. Tap Transcribe after stopping.",
-       "للتفريغ شغّل بسرعة 1×. تُقرأ الشرائح بعد إيقاف المشاركة. إذن الصوت مطلوب لأخذ الصوت المسموح من تطبيق يوتيوب فقط، دون الميكروفون. يُحفظ الصوت محلياً لحين التفريغ أو الحذف. اضغط تفريغ بعد إيقاف المشاركة."),style=MaterialTheme.typography.bodySmall)
+     SpokenLang(voice){voice=it;if(it=="off")youtubeAudio=AudioChoice()}
+     if(voice!="off")AudioPicker(youtubeAudio,true){youtubeAudio=it}
+     if(voice!="off")Text(t("For speech use 1×. Text recognition runs after sharing stops. Android requires audio permission. Only permitted YouTube app playback is captured, never the microphone. Transcription finishes automatically. Audio stays until project deletion.",
+       "للتفريغ شغّل بسرعة 1×. تُقرأ الشرائح بعد إيقاف المشاركة. إذن الصوت مطلوب لأخذ الصوت المسموح من تطبيق يوتيوب فقط، دون الميكروفون. يُستكمل التفريغ تلقائياً عند التوقف. يبقى الصوت على الجهاز حتى حذف المشروع."),style=MaterialTheme.typography.bodySmall)
      Text(t("Only capture material you may use. Whole-screen sharing can save notifications and other apps. Stop using the system sharing indicator or notification. Protected video may be blank.",
        "التقط فقط المحتوى المسموح لك باستخدامه. مشاركة الشاشة كاملة قد تحفظ الإشعارات والتطبيقات الأخرى. أوقف المشاركة من مؤشر النظام أو الإشعار. الفيديو المحمي قد يظهر أسود."),
        style=MaterialTheme.typography.bodySmall)
@@ -248,6 +252,7 @@ private fun Home(language:()->Unit){
  var setup by rememberSaveable{mutableStateOf(p.state=="Ready")}
  var advanced by rememberSaveable{mutableStateOf(false)}
  var moreTools by rememberSaveable{mutableStateOf(false)}
+ var audioChoice by rememberAudioChoice()
  var notes by rememberSaveable{mutableStateOf(false)}
  var lastVoice by rememberSaveable{mutableStateOf(p.voice.takeUnless{it=="off"}?:"auto")}
  var confirm by remember{mutableStateOf(false)}
@@ -298,7 +303,8 @@ private fun Home(language:()->Unit){
  fun update(pr:Project){scope.launch(Dispatchers.IO){db.save(pr)}}
  fun start(){
     if(Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-    c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",p.id))
+    c.startForegroundService((if(setup && p.voice!="off")audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",p.id)))
+    audioChoice=AudioChoice()
     setup=false
  }
  if(confirm || askReset)AlertDialog(onDismissRequest={confirm=false;askReset=false},
@@ -335,6 +341,7 @@ private fun Home(language:()->Unit){
      val speech=p.voice!="off"
      fun selectOutput(write:Boolean,transcribe:Boolean){
         notes=write
+        if(!transcribe)audioChoice=AudioChoice()
         if(speech)lastVoice=p.voice
         if(speech!=transcribe)update(p.copy(voice=if(transcribe)lastVoice else "off"))
      }
@@ -353,6 +360,7 @@ private fun Home(language:()->Unit){
           Options(t("Spoken language","لغة المحاضر"),listOf(t("Auto","تلقائي"),"العربية","English","Deutsch","Français","Español","Türkçe"),
              codes.indexOf(p.voice).coerceAtLeast(0)){lastVoice=codes[it];update(p.copy(voice=lastVoice))}
        }
+       if(speech)AudioPicker(audioChoice,false){audioChoice=it}
        if(!p.audioOnly && p.auto && p.crop.isEmpty())Setting(t("Detect a separate webcam","اكتشاف كاميرا المحاضر تلقائياً"),webinar){
           webinar=it;prefs.edit().putBoolean("webinar_"+p.id,it).apply()
        }
@@ -374,14 +382,14 @@ private fun Home(language:()->Unit){
        }
        }
        if(p.audioOnly || notes)Setting(t("Include audio transcription","تضمين تفريغ الصوت"),speech){selectOutput(notes,it)}
-       if(p.voice!="off")Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
+       if(p.voice!="off" && audioChoice.mode==0)Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
        if(!p.audioOnly)OutlinedButton({crop=true}){Text(t("Adjust four corners","تحديد الزوايا الأربع")+if(p.crop.isEmpty())"" else " ✓")}
        if(active==null)Diagnostics(p)
        TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"),color=MaterialTheme.colorScheme.error)}
        }
      }
      if(active!=null)Text(t("Wait for the current task to finish","انتظر انتهاء المهمة الحالية"))
-     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true){setup=false}
+     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true,if(speech)audioChoice else AudioChoice()){setup=false;audioChoice=AudioChoice()}
      else Button({start()},Modifier.fillMaxWidth().padding(vertical=6.dp),enabled=active==null){
         Text(when{
            p.audioOnly && !speech->t("Prepare for captions","تحضير لاستيراد النص الموقّت")
@@ -443,8 +451,9 @@ private fun Home(language:()->Unit){
           },enabled=active==null){Text(t("Transcribe","تفريغ الصوت"))}
         }
         if(!p.live && !p.photos && p.pos<p.duration && p.state!="Complete")Button({start()},enabled=active==null){Text(t("Resume","متابعة"))}
-        if((moreTools || p.audioOnly) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
+        if((moreTools || p.audioOnly || missingAudio) && !reading && !p.photos && (!p.live || p.screen) && p.pos>=p.duration && slides.any{!it.hidden})
            TranscriptTools(p,db,active==null){busy=it}
+        if(p.live && !reading && active==null)SavePlayback(p)
         if(moreTools && !p.live && !p.photos)TextButton({askReset=true}){Text(t("Reprocess","إعادة المعالجة"))}
         if(moreTools)TextButton({confirm=true}){Text(t("Delete project","حذف المشروع"))}
      }

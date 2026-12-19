@@ -77,6 +77,7 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
  val c=LocalContext.current
  val scope=rememberCoroutineScope()
  var confirm by rememberSaveable{mutableStateOf(false)}
+ var audioChoice by rememberAudioChoice()
  var rerun by rememberSaveable{mutableStateOf(false)}
  var lang by rememberSaveable{mutableStateOf(if(p.voice=="off")"auto" else p.voice)}
  var offset by rememberSaveable{mutableStateOf("")}
@@ -99,7 +100,8 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
            }else p
            db.restartSpeech(linked.copy(voice=lang,state="Audio paused"))
         }
-        c.startForegroundService(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id))
+        c.startForegroundService(audioChoice.attach(Intent(c,Processor::class.java).setAction("speech").putExtra("id",p.id)))
+        audioChoice=AudioChoice()
      }catch(e:Exception){c.message(e.message?:"Could not start")}
      finally{onBusy("")}
    }
@@ -119,13 +121,14 @@ private fun localDocument()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
     }
  }
  OutlinedButton({confirm=true},enabled=enabled){Text("Zoom · VTT / SRT")}
- OutlinedButton({rerun=true},enabled=enabled){Text(if(p.screen)t("Attach recording","ربط تسجيل")else t("New transcript","تفريغ جديد"))}
+ OutlinedButton({audioChoice=AudioChoice();rerun=true},enabled=enabled){Text(if(p.screen)t("Attach recording","ربط تسجيل")else t("New transcript","تفريغ جديد"))}
  if(confirm || rerun)AlertDialog(onDismissRequest={confirm=false;rerun=false},
    title={Text(if(confirm)"Zoom · VTT / SRT" else if(p.screen)t("Attach audio or video","ربط صوت أو فيديو") else t("New transcript","تفريغ جديد"))},
    text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
      if(rerun){
         SpokenLang(lang){lang=it}
-        Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
+        if(lang!="off")AudioPicker(audioChoice,false){audioChoice=it}
+        if(audioChoice.mode==0)Text(if(c.qualitySpeech())"Whisper Small" else "Whisper Base")
      }else if(!p.screen)Text(t("Choose a timed VTT or SRT file starting at the same time as this recording.",
               "اختر ملف VTT أو SRT بتوقيت يبدأ مع التسجيل نفسه."))
      if(p.screen){

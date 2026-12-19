@@ -130,7 +130,7 @@ fun chapterStarts(list:List<Slide>,builds:List<Long>):List<Long>{
  }
 }
 
-internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.qualitySpeech(),feed:SmartFeed?=null,progress:(String)->Unit){
+internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=c.qualitySpeech(),feed:SmartFeed?=null,cloud:CloudSpeech?=null,retain:Boolean=false,progress:(String)->Unit){
  val timeline=db.timeline(p.id)
  val intervals=speechIntervals(timeline)
  val repeatOwners=timeline.filter{it.hidden}.map{it.repeatOf}.toSet()
@@ -156,9 +156,10 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
     }
     return !interrupted
  }
- val model=if(large)"Whisper Small" else "Whisper Base"
+ val localModel=if(large)"Whisper Small" else "Whisper Base"
+ val model=if(cloud!=null)"Groq Turbo" else localModel
  val profile="$model/${p.voice}/$from/${p.offsetMs}/${p.speed}"
- val cached=db.slices(p.id).takeIf{it.all{s->s.profile==profile}}.orEmpty()
+ val cached=db.slices(p.id).filter{it.profile==profile}.associateBy{it.sequence}
  val slices=mutableListOf<SpeechSlice>()
  var language=p.voice
  var voice:Voice?=null
@@ -181,11 +182,14 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
  fun decodeWindow(window:AudioWindow){
     val (start,end,samples,overlap)=window
     if(allowed()){
-       val old=cached.getOrNull(count)
+       val old=cached[count]
        val slice=if(old!=null && old.startMs==start && old.endMs==end && old.overlap==overlap)old else{
-          val engine=voice?:Voice(c,language,large).also{voice=it}
-          val text=engine.recognize(samples)
-          SpeechSlice(p.id,count,start,end,text,overlap,profile,engine.detected).also{db.checkpoint(it)}
+          val remote=cloud?.transcribe(samples,language)
+          val result=if(remote!=null)remote to "" else{
+              val engine=voice?:Voice(c,language,large).also{voice=it}
+              engine.recognize(samples) to engine.detected
+          }
+          SpeechSlice(p.id,count,start,end,result.first,overlap,profile,result.second).also{db.checkpoint(it)}
        }
        slices.add(slice)
        count++
@@ -198,7 +202,8 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
        }
        advance(slice)
        val status=if(feed==null)"" else " · ChatGPT ✓ ${feed.saved}"
-       progress("$model · $language · "+stamp(end)+" / "+stamp(p.duration)+status)
+       val source=if(cloud==null)model else "Groq ✓ ${cloud.sent}"+(if(cloud.fallback.isBlank())"" else " · $localModel · ${cloud.fallback}")
+       progress("$source · $language · "+stamp(end)+" / "+stamp(p.duration)+status)
     }
  }
  progress("$model · "+stamp(from)+" / "+stamp(p.duration))
@@ -234,7 +239,7 @@ internal fun speech(c:Context,p:Project,db:Store,keep:()->Boolean,large:Boolean=
  }
  if(!allowed())return
  db.finishSpeech(changes)
- if(p.live)c.recording(p).delete()
+ if(p.live && !retain)c.recording(p).delete()
  if(db.timeline(p.id).none{it.transcript.isNotBlank()})progress("No speech detected")
 }
 
