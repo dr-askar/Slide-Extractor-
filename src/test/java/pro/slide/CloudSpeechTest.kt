@@ -41,6 +41,7 @@ class CloudSpeechTest {
         assertEquals(8,buffer.getInt(i+40))
         assertEquals(-32767,buffer.getShort(i+44).toInt())
         assertFalse(groqBody("b",floatArrayOf(1f),"auto").decodeToString().contains("language"))
+        assertEquals("",groqText("""{"text":" "}"""))
         assertEquals("الشرح",groqText("""{"text":" الشرح "}"""))
         assertTrue(runCatching{groqText("""{"error":"quota"}""")}.isFailure)
     }

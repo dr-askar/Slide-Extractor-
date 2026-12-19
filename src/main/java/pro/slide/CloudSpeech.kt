@@ -75,8 +75,8 @@ internal fun groqBody(boundary:String,samples:FloatArray,language:String):ByteAr
     return out.toByteArray()
 }
 internal fun groqText(body:String):String{
-    val text=Json.parseToJsonElement(body).jsonObject["text"]?.jsonPrimitive
-    require(text!=null && text.isString && text.content.isNotBlank())
+    val text=Json.parseToJsonElement(body).jsonObject["text"] as? JsonPrimitive
+    require(text!=null && text.isString)
     return text.content.trim()
 }
 
