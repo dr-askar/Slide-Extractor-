@@ -15,22 +15,9 @@ internal data class AudioChoice(val mode:Int=0,val keyId:String="",val during:Bo
 internal data class Debit(val at:Long,val seconds:Int)
 internal fun quotaOk(history:List<Debit>,now:Long,seconds:Int,paid:Boolean):Boolean{
     if(seconds !in 10..25)return false
-    val day=history.filter{now-it.at<86400000L}
-    val hour=day.filter{now-it.at<3600000L}
-    if(paid)return history.filter{now-it.at<30L*86400000}.sumOf{it.seconds}+seconds<=172800
-    return day.size<96 && hour.count{now-it.at<60000}<9 &&
-        hour.sumOf{it.seconds}+seconds<=1740 && day.sumOf{it.seconds}+seconds<=6960
+    return !paid || history.filter{now-it.at<30L*86400000}.sumOf{it.seconds}+seconds<=172800
 }
 
-internal fun quotaDelay(history:List<Debit>,now:Long,seconds:Int,paid:Boolean):Long{
-    if(quotaOk(history,now,seconds,paid))return 0L
-    if(paid)return -1L
-    // Find the earliest expiry in the next 90 seconds, including hourly rollover.
-    val times=history.flatMap{d->listOf(60000L,3600000L,86400000L).map{it-(now-d.at)}}
-    return times.filter{it in 1L..90000L}.distinct().sorted().firstOrNull{
-        quotaOk(history,now+it,seconds,false)
-    }?:-1L
-}
 internal fun retryDelay(header:String?,attempt:Int):Long{
     val seconds=header?.trim()?.toDoubleOrNull()?:return 2000L shl attempt.coerceIn(0,4)
     if(!seconds.isFinite() || seconds>90 || seconds<0)return -1L
@@ -40,14 +27,14 @@ internal fun retryDelay(header:String?,attempt:Int):Long{
 // Charge locally before writing any network bytes, including uncertain failures.
 // Never assume a key belongs to a free organization or upgrade the selected tier.
 @Synchronized private fun reserve(c:Context,seconds:Int,paid:Boolean):Long{
+    if(!paid)return 0L // Free mode relies on Groq HTTP responses only.
     val prefs=c.getSharedPreferences("audio-usage",0)
     val now=System.currentTimeMillis()
-    val key=if(paid)"paid" else "free"
+    val key="paid"
     val entries=prefs.getString(key,"").orEmpty().split(';').filter{it.isNotBlank()}.map{
         Debit(it.substringBefore(':').toLong(),it.substringAfter(':').toInt())
-    }.filter{now-it.at<(if(paid)30L else 1L)*86400000L}
-    val delay=quotaDelay(entries,now,seconds,paid)
-    if(delay!=0L)return delay
+    }.filter{now-it.at<30L*86400000L}
+    if(!quotaOk(entries,now,seconds,true))return -1L
     check(prefs.edit().putString(key,(entries+Debit(now,seconds)).joinToString(";"){"${it.at}:${it.seconds}"}).commit()){"Quota storage"}
     return 0L
 }
@@ -140,7 +127,8 @@ internal class CloudSpeech private constructor(private val c:Context,private val
         fun fail(reason:String):String?{
             lastReason=reason
             fallback=when(reason){
-                "quota","429"->"حصة Groq · أعد المحاولة لاحقاً"
+                "quota"->"سقف الاستخدام المدفوع / Paid cap"
+                "429"->"حصة Groq · أعد المحاولة لاحقاً"
                 "401","403"->"Groq · تحقق من المفتاح"
                 "network"->"Groq · تحقق من الاتصال"
                 else->"Groq · $reason"
@@ -196,7 +184,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
                 delay=retryDelay(null,attempt)
             }
             if(delay<0 || attempt>=3)return fail(reason)
-            if(reason=="quota" || reason=="429")pendingLimit=true
+            if(reason=="429")pendingLimit=true
             attempt++
             waits++
             lastReason=reason

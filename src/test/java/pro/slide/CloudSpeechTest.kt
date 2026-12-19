@@ -33,10 +33,6 @@ class CloudSpeechTest {
         assertFalse(GroqRoute(1).afterLimit())
     }
     @Test fun waitPolicy(){
-        val now=10000000000L
-        assertEquals(5000L,quotaDelay(List(9){Debit(now-55000,12)},now,10,false))
-        assertEquals(-1L,quotaDelay(List(96){Debit(now-3600001,12)},now,10,false))
-        assertEquals(0L,quotaDelay(emptyList(),now,25,false))
         assertEquals(2500L,retryDelay("2.5",0))
         assertEquals(-1L,retryDelay("3600",0))
         assertEquals(4000L,retryDelay(null,1))
@@ -44,12 +40,9 @@ class CloudSpeechTest {
     @Test fun rollingLimits(){
         val now=10000000000L
         assertTrue(quotaOk(emptyList(),now,25,false))
-        assertFalse(quotaOk(List(9){Debit(now,12)},now,10,false))
-        assertTrue(quotaOk(List(9){Debit(now-60000,12)},now,10,false))
-        assertFalse(quotaOk(List(96){Debit(now-3600001,12)},now,10,false))
-        assertFalse(quotaOk(List(69){Debit(now-60001,25)},now,16,false))
-        assertTrue(quotaOk(List(69){Debit(now-60001,25)},now,15,false))
-        assertTrue(quotaOk(List(96){Debit(now-86400000,25)},now,25,false))
+        assertTrue(quotaOk(List(9){Debit(now,12)},now,10,false))
+        assertTrue(quotaOk(List(96){Debit(now,25)},now,25,false))
+        assertTrue(quotaOk(List(7000){Debit(now,25)},now,25,false))
         assertFalse(quotaOk(List(6912){Debit(now,25)},now,10,true))
         assertTrue(quotaOk(List(6912){Debit(now-30L*86400000,25)},now,10,true))
         assertFalse(quotaOk(emptyList(),now,26,true))

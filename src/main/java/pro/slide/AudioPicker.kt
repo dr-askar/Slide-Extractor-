@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var chosen by remember{mutableIntStateOf(0)}
-    val labels=listOf(t("On device","على الجهاز"),t("Groq · free limits","Groq · حدود المجاني"),t("Groq · paid","Groq · مدفوع"))
+    val labels=listOf(t("On device","على الجهاز"),t("Groq · free","Groq · مجاني"),t("Groq · paid","Groq · مدفوع"))
     Options(t("Transcription","التفريغ"),labels,value.mode){
         if(it==0)change(AudioChoice()) else chosen=it
     }
@@ -68,8 +68,8 @@ import kotlinx.coroutines.*
          Setting(t("Allow local Whisper if Groq stops","اسمح بالتفريغ المحلي إذا توقّف Groq"),allowLocal){allowLocal=it}
          Text(t("Send only permitted lecture audio to Groq in short clips. Slides stay local. Short limits retry automatically. Longer stops preserve progress.",
              "أرسل فقط صوتاً مأذوناً بمشاركته. يستقبل Groq مقاطع صوتية قصيرة دون الصور. ينتظر التطبيق عند الحد المؤقت ويحفظ التقدّم عند التوقف."))
-         Text(if(chosen==1)t("Use a free Groq account only. The app limits clips to 9 requests/minute, 96/day and 29 audio min/hour. It cannot verify your plan. A paid key may incur charges.",
-            "استخدم مفتاح حساب Groq مجاني فقط. حد التطبيق ٩ طلبات بالدقيقة و٩٦ باليوم و٢٩ دقيقة صوت بالساعة. لا يمكن التحقّق من خطتك وقد يُحاسبك المزوّد عند استعمال مفتاح مدفوع.")
+         Text(if(chosen==1)t("Use a free Groq account only. Only Groq enforces the free quota. It cannot verify your plan. A paid key may incur charges.",
+            "استخدم مفتاح حساب Groq مجاني فقط. يعتمد التطبيق على حدود Groq الفعلية دون عدّاد محلي. لا يمكن التحقّق من خطتك وقد يُحاسبك المزوّد عند استعمال مفتاح مدفوع.")
             else t("Pay per use. App limit 48 audio hours per rolling 30 days, about USD 1.92 at USD 0.04/hour. Provider billing may differ.",
             "الدفع حسب الاستخدام. حد التطبيق ٤٨ ساعة صوت لكل ٣٠ يوماً، حوالي ١٫٩٢ دولار بسعر ٤ سنتات للساعة. قد تختلف الفاتورة."))
          if(live)Setting(t("Send clips while recording","أرسل المقاطع أثناء التسجيل"),during){during=it}
