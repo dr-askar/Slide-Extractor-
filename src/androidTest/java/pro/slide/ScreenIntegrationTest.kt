@@ -100,6 +100,7 @@ class ScreenIntegrationTest {
       }
    }
    ActivityScenario.launch(MainActivity::class.java).use{scenario->
+      tap("Audio, YouTube, screen or images",c.packageName)
       tap("Zoom or any app",c.packageName)
       tap("Share screen",c.packageName)
       tap("Start now","com.android.systemui")

@@ -201,3 +201,45 @@ fun screenCorners(a:IntArray):List<Float>? {
  polygon/=2
  return corners.takeIf{polygon in .22f.. .94f && area/(N*polygon)>.58f}
 }
+
+// Bound the top of a dark multi-line CC strip that straddles the lower
+// quarter. Do not mask an isolated bullet or a bright clinical image.
+internal fun ccTop(a:IntArray):Int {
+    val end=3*H/4
+    var top=end
+    var inkRows=0
+    var lastInk=-1
+    for(y in H-1 downTo 3*H/5){
+        var ink=0
+        var dark=0
+        var edges=0
+        for(x in W/6 until W-W/6){
+            val p=a[y*W+x]
+            if(p<90)dark++
+            if(p>165)ink++
+            if(kotlin.math.abs(p-a[y*W+x-1])>60)edges++
+        }
+        if(dark<W*2/5 || ink !in 4..100 || edges<8)continue
+        if(lastInk!=-1 && lastInk-y>16){
+            if(top<end && inkRows>=4)break
+            inkRows=0
+        }
+        if(inkRows==0 && y<end)break
+        lastInk=y
+        inkRows++
+        top=y
+    }
+    return if(inkRows>=4 && top<end)maxOf(3*H/5,top-4) else end
+}
+internal class CaptionBoundary{
+    private var previous=3*H/4
+    private var anchor=3*H/4
+    private var current=3*H/4
+    fun read(a:IntArray):Int{
+        current=ccTop(a)
+        val limit=minOf(previous,anchor,current)
+        previous=current
+        return limit
+    }
+    fun accepted(){anchor=current}
+}

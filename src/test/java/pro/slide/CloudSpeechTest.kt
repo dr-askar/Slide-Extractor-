@@ -6,35 +6,31 @@ import java.nio.*
 import kotlin.math.sin
 
 class CloudSpeechTest {
-    @Test fun routePolicy(){
-        val r=GroqRoute(3)
-        assertFalse(r.advance("quota",3,false))
-        assertFalse(r.advance("429",3,false))
-        assertFalse(r.advance("network",0,false))
-        assertFalse(r.advance("network",3,true))
-        assertFalse(r.advance("400",3,false))
-        assertEquals(0,r.index)
-        assertTrue(r.advance("401",0,false))
-        assertEquals(1,r.index)
-        assertTrue(r.advance("network",1,false))
-        assertEquals(2,r.index)
-        assertFalse(r.advance("403",0,false))
-        assertFalse(GroqRoute(1).advance("401",0,false))
-        assertTrue(GroqRoute(2).advance("503",1,false))
+    @Test fun fourRounds(){
+        for(n in 1..3)for(reason in listOf("429","401","403","503","network")){
+            val r=GroqRoute(n)
+            val actual=mutableListOf<Int>()
+            repeat(n*4){
+                actual+=r.index
+                assertEquals(it/n+1,r.round)
+                assertEquals(it<n*4-1,r.canRetry(reason,false))
+                if(r.canRetry(reason,false))r.next()
+            }
+            assertEquals(List(n*4){it%n},actual)
+            assertEquals(if(n==1)0 else n*4-1,r.switches)
+            r.beginClip()
+            assertEquals(1,r.round)
+            assertTrue(r.canRetry(reason,false))
+        }
+        val route=GroqRoute(3)
+        assertFalse(route.canRetry("network",true))
+        assertFalse(route.canRetry("quota",false))
+        assertFalse(route.canRetry("400",false))
         assertTrue(audioSlots(true).intersect(audioSlots(false).toSet()).isEmpty())
-    }
-    @Test fun nextKeyAfterSharedWait(){
-        val r=GroqRoute(3)
-        assertTrue(r.afterLimit())
-        assertEquals(1,r.index)
-        assertTrue(r.afterLimit())
-        assertFalse(r.afterLimit())
-        assertEquals(2,r.index)
-        assertFalse(GroqRoute(1).afterLimit())
     }
     @Test fun waitPolicy(){
         assertEquals(2500L,retryDelay("2.5",0))
-        assertEquals(-1L,retryDelay("3600",0))
+        assertEquals(3600000L,retryDelay("3600",0))
         assertEquals(4000L,retryDelay(null,1))
     }
     @Test fun rollingLimits(){

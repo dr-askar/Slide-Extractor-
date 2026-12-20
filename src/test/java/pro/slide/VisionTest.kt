@@ -32,6 +32,23 @@ class VisionTest {
    assertNull(FloatingDeck().detect(image(0),1.67f))
    assertEquals(196,b[30*W+255])
  }
+ @Test fun captionCrossesQuarter(){
+    val cc=CaptionBoundary()
+    val a=paper.clone()
+    for(y in 115..155)for(x in 50..270)a[y*W+x]=25
+    for(y in listOf(120,121,122,123,136,137,138,139))for(x in 90..210 step 4)a[y*W+x]=245
+    val b=a.clone()
+    for(y in 120..123)for(x in 90..210)b[y*W+x]=if(x%3==0)245 else 25
+    assertTrue(compare(a,b,Region(bottom=135)).changed)
+    assertTrue(cc.read(a)<120)
+    cc.accepted()
+    val r=Region(bottom=cc.read(b))
+    assertFalse(compare(a,b,r).changed)
+    for(y in 54..61)for(x in 100..114)b[y*W+x]=0
+    assertTrue(compare(a,b,r).changed)
+    assertEquals(135,ccTop(paper))
+    assertEquals(135,ccTop(block(90,115,40,9)))
+ }
  @Test fun screen(){
    val a=IntArray(N){i->if(i%W in 42..276 && i/W in 24..160)230 else 25}
    val q=screenCorners(a)!!

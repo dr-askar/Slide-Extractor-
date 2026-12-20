@@ -20,7 +20,7 @@ internal fun quotaOk(history:List<Debit>,now:Long,seconds:Int,paid:Boolean):Bool
 
 internal fun retryDelay(header:String?,attempt:Int):Long{
     val seconds=header?.trim()?.toDoubleOrNull()?:return 2000L shl attempt.coerceIn(0,4)
-    if(!seconds.isFinite() || seconds>90 || seconds<0)return -1L
+    if(!seconds.isFinite() || seconds>86400 || seconds<0)return -1L
     return kotlin.math.ceil(seconds*1000).toLong().coerceAtLeast(1000L)
 }
 
@@ -71,28 +71,32 @@ internal fun audioSlots(paid:Boolean):List<String>{
     val tier=if(paid)"Paid" else "Free"
     return listOf(tier,"$tier 2","$tier 3")
 }
-internal class GroqRoute(private val size:Int){
+internal class GroqRoute(val size:Int){
+    init{require(size in 1..3)}
     var index=0
         private set
-    // Only advance after the shared cooldown and a successful quota reservation.
-    fun afterLimit():Boolean{
-        if(index+1>=size)return false
-        index++
-        return true
+    var switches=0
+        private set
+    var attempts=0
+        private set
+    val round get()=attempts/size+1
+    fun beginClip(){attempts=0}
+    fun canRetry(reason:String,paid:Boolean):Boolean{
+        if(attempts+1>=size*4)return false
+        return reason=="401" || reason=="403" || reason=="429" ||
+            (!paid && (reason=="network" || reason=="408" || reason.toIntOrNull() in 500..599))
     }
-    fun advance(reason:String,attempt:Int,paid:Boolean):Boolean{
-        if(index+1>=size)return false
-        val rejected=reason=="401" || reason=="403"
-        val temporary=reason=="network" || reason.toIntOrNull() in 500..599
-        if(!rejected && !(temporary && attempt>=1 && !paid))return false
-        index++
-        return true
+    fun next(){
+        check(attempts+1<size*4)
+        attempts++
+        index=(index+1)%size
+        if(size>1)switches++
     }
 }
 internal class CloudSpeech private constructor(private val c:Context,private val keys:List<Credential>,
     private val paid:Boolean,val during:Boolean,val allowLocal:Boolean){
     private val route=GroqRoute(keys.size)
-    val switches get()=route.index
+    val switches get()=route.switches
     val slot get()=audioSlots(paid).indexOf(keys[route.index].name)+1
     var sent=0
     var fallback=""
@@ -111,7 +115,8 @@ internal class CloudSpeech private constructor(private val c:Context,private val
             val stored=runCatching{Vault.list(c).filter{it.kind==GROQ && it.name in slots}}.getOrNull()?:return null
             val primary=stored.singleOrNull{it.id==id}
             val keys=if(i.getBooleanExtra("audioBackups",false)){
-                (listOfNotNull(primary)+stored.sortedBy{slots.indexOf(it.name)}).distinctBy{it.secret}
+                val start=slots.indexOf(primary?.name).coerceAtLeast(0)
+                stored.sortedBy{(slots.indexOf(it.name)-start+slots.size)%slots.size}.distinctBy{it.secret}
             }else listOfNotNull(primary)
             if(keys.isEmpty())return null
             return CloudSpeech(c,keys,mode==2,i.getBooleanExtra("during",false),i.getBooleanExtra("allowLocal",false))
@@ -122,8 +127,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
         val seconds=maxOf(10,(samples.size+15999)/16000)
         val boundary="sx"+UUID.randomUUID()
         val body=groqBody(boundary,samples,language)
-        var attempt=0
-        var pendingLimit=false
+        route.beginClip()
         fun fail(reason:String):String?{
             lastReason=reason
             fallback=when(reason){
@@ -137,13 +141,10 @@ internal class CloudSpeech private constructor(private val c:Context,private val
             return null
         }
         while(active()){
-            var delay=reserve(c,seconds,paid)
-            var reason="quota"
-            if(delay==0L)try{
-            if(pendingLimit){
-                if(route.afterLimit())progress("Groq · مفتاح احتياطي / Backup #$slot")
-                pendingLimit=false
-            }
+            if(reserve(c,seconds,paid)!=0L)return fail("quota")
+            var reason:String
+            var retry:String?=null
+            try{
             val conn=URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpsURLConnection
             try{
                 conn.instanceFollowRedirects=false
@@ -161,40 +162,31 @@ internal class CloudSpeech private constructor(private val c:Context,private val
                     return result
                 }
                 reason=code.toString()
-                val retry=conn.getHeaderField("Retry-After")
-                if((retry==null || code==401 || code==403) && route.advance(reason,attempt,paid)){
-                    lastReason=reason
-                    progress("Groq · مفتاح احتياطي / Backup #$slot")
-                    attempt=0
-                    continue
-                }
-                if(code!=429 && code !in 500..599)return fail(reason)
-                delay=retryDelay(retry,attempt)
+                retry=conn.getHeaderField("Retry-After")
             }finally{conn.disconnect()}
             }catch(_:IOException){
-                // An interrupted upload might already have been billed.
-                if(paid)return fail("network")
+                // Do not duplicate a potentially billed upload.
                 reason="network"
-                if(route.advance(reason,attempt,paid)){
-                    lastReason=reason
-                    progress("Groq · مفتاح احتياطي / Backup #$slot")
-                    attempt=0
-                    continue
-                }
-                delay=retryDelay(null,attempt)
             }
-            if(delay<0 || attempt>=3)return fail(reason)
-            if(reason=="429")pendingLimit=true
-            attempt++
-            waits++
+            if(!route.canRetry(reason,paid))return fail(reason)
             lastReason=reason
+            val delay=when{
+                retry!=null || reason=="429" -> retryDelay(retry,route.round-1)
+                (route.attempts+1)%keys.size==0 -> retryDelay(null,route.round-1)
+                else -> 0L
+            }
+            if(delay<0)return fail(reason)
+            if(delay>0)waits++
             val until=android.os.SystemClock.elapsedRealtime()+delay
             while(active()){
                 val left=until-android.os.SystemClock.elapsedRealtime()
                 if(left<=0)break
-                progress("Groq · انتظار / Waiting ${(left+999)/1000}s · $reason")
+                if(left<60000 || left/1000%15==0L)progress("Groq · #$slot · ${route.round}/4 · انتظار / Waiting ${(left+999)/1000}s · $reason")
                 Thread.sleep(minOf(1000L,left))
             }
+            if(!active())return null
+            route.next()
+            progress("Groq · #$slot · جولة / Round ${route.round}/4 · $reason")
         }
         return null
     }

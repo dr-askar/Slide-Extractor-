@@ -93,7 +93,7 @@ internal class LiveCc(private val c:Context,private val p:Project):AutoCloseable
             Handler(Looper.getMainLooper()).post{c.message("CC ? · تأكد من ظهور الترجمة أسفل زوم")}
         }
         if(!worker.isAlive || pending.remainingCapacity()==0)return
-        val h=frame.height/4
+        val h=frame.height*2/5
         val w=minOf(frame.width,1280)
         val b=Bitmap.createBitmap(w,maxOf(1,h*w/frame.width),Bitmap.Config.ARGB_8888)
         Canvas(b).drawBitmap(frame,Rect(0,frame.height-h,frame.width,frame.height),Rect(0,0,w,b.height),Paint(Paint.FILTER_BITMAP_FLAG))
