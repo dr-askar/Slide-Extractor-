@@ -20,6 +20,10 @@ class MeetingReviewTest {
         val parts=lectureInputs(listOf(slide(3).copy(transcript="Alpha ".repeat(1100)),slide(4)),true)
         assertEquals(listOf(3L,4L,3L),spreadLecture(parts).map{it.raw.id})
     }
+    @Test fun meetingLinkIsLocal(){
+        assertEquals("Finding",meetingText("Finding\nexample.zoom.us/j/123"))
+        assertTrue(studySpeech("The pressure in the left eye is 21\nNo pressure in the left eye is 21").contains("No pressure"))
+    }
     @Test fun cleanOverlapOnlyInReadingCopy(){
         val raw="[00:00:01] We saw the left eye\n[00:00:02] saw the left eye at 12 mmHg\nNot 21 mmHg"
         assertEquals("We saw the left eye at 12 mmHg\nNot 21 mmHg",studySpeech(raw))

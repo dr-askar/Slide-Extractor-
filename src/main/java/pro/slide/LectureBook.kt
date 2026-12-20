@@ -109,7 +109,14 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 val readingCopy=p.captions && !side && s.transcript.isNotBlank()
                 if(readingCopy && body.isBlank()){
                     out.html("<small>"+pick("On-screen captions · unverified","ترجمة الشاشة · تحتاج مراجعة")+"</small>")
-                    para(studySpeech(s.transcript))
+                    val cleaned=studySpeech(s.transcript)
+                    if(cleaned.length<=1800)para(cleaned) else{
+                        val cut=cleaned.lastIndexOf(' ',900).takeIf{it>500}?:900
+                        para(cleaned.take(cut))
+                        out.html("<details><summary>"+pick("Continue reading","متابعة القراءة")+"</summary>")
+                        para(cleaned.drop(cut))
+                        out.html("</details>")
+                    }
                 }
                 para(s.note)
                 if(s.transcript.isBlank())out.html("<small>"+pick("No saved speech","لا يوجد كلام محفوظ")+"</small>")

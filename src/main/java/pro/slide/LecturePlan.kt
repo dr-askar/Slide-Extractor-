@@ -49,8 +49,8 @@ internal fun lectureInputs(slides:List<Slide>,zoom:Boolean=false):List<NoteInput
     return slides.filterNot{it.meetingInterval()}.flatMap{s->
         if(s.currentDraft().isNotBlank() || s.approved)emptyList()
         else{
-            val speech=lectureClean(if(zoom)studySpeech(s.transcript) else s.transcript)
-            val ocr=lectureClean(s.readableText())
+            val speech=lectureClean(if(zoom)studySpeech(meetingText(s.transcript)) else s.transcript)
+            val ocr=lectureClean(if(zoom)meetingText(s.readableText()) else s.readableText())
             val parts=lectureParts(speech.ifBlank{ocr})
             parts.mapIndexed{index,part->
                 val hint=if(speech.isBlank())part else if(index==0 && ocr.length<=1200)ocr
@@ -61,20 +61,48 @@ internal fun lectureInputs(slides:List<Slide>,zoom:Boolean=false):List<NoteInput
     }
 }
 
+internal fun meetingText(s:String):String{
+    val ui=Regex("""(?i)(?:https?://|zoom\.us/|join\?ref|meeting[- ]?id|passcode|meeting-?kenncode|meeting-gruppenchat|teilnehmerliste|powerpoint \(product activation|share starten|laut.?schalten|transitions.*animations.*slide show)""")
+    return s.lineSequence().filterNot{ui.containsMatchIn(it)}.joinToString("\n")
+}
+
 // Only transform the reading copy. Preserve the exact captions under Saved source.
 internal fun studySpeech(text:String):String{
     val clock=Regex("""^\[\d+:\d\d:\d\d]\s*""")
     val menu=Regex("""(?i)(Lautschalten|Video start|Teilnehmer|Aufzeichnen|Verlassen|Share starten|Meeting-Gruppenchat)""")
-    val lead=Regex("""^(?:(?:Nf|Ld|SN|TS|ME|KS|NL|py|TN|VN|[A-Za-z]?ianmou[a-z]+|[٠-٩\d]{5,}©?|1066©?|[©®\\|])\s+){2,}""")
+    val lead=Regex("""^(?:(?:Nf|Ld|SN|TS|ME|KS|NL|py|TN|VN|[©®\\|])\s+){2,}""")
+    val suffix=Regex("""\s+\([08]\)\s*(?:NL|PE|=)\s*$""")
+    val words=Regex("""[\p{L}\p{N}]+(?:[.,]\d+)?""")
     val result=ArrayList<String>()
     for(raw in text.lineSequence()){
         val line=raw.replace(clock,"").replace(Regex("""[\u200e\u200f]"""),"").trim()
         if(line.isEmpty() || menu.findAll(line).take(2).count()>=2)continue
-        val clean=line.replace(lead,"").trim()
+        val clean=line.replace(lead,"").replace(suffix,"").trim()
         if(clean.isEmpty())continue
         val current=clean.split(Regex("""\s+"""))
         val previous=result.lastOrNull()?.split(' ').orEmpty()
         if(current==previous)continue
+        // When the speaker badge changes, match the growing phrase after
+        // it. Keep the older text intact and never drop a numeric prefix.
+        val prior=result.lastOrNull().orEmpty().takeLast(700)
+        if(prior.isNotEmpty() && clean.length>=24){
+            val left=words.findAll(prior).map{it.value}.toList()
+            val right=words.findAll(clean).toList()
+            var overlap=0
+            for(start in 0..minOf(8,right.size-6)){
+                if(start>0 && right[start-1].value.let{it.length>2 || it.any(Char::isDigit) || it.lowercase() in listOf("no","لا")})break
+                val count=(minOf(left.size,right.size-start,70) downTo 6).firstOrNull{k->
+                    (0 until k).all{j->left[left.size-k+j]==right[start+j].value}
+                }?:continue
+                overlap=start+count
+                break
+            }
+            if(overlap>0){
+                val rest=clean.substring(right[overlap-1].range.last+1).trim()
+                if(rest.any{it.isLetterOrDigit()})result[result.lastIndex]+=" "+rest
+                continue
+            }
+        }
         val n=(minOf(previous.size,current.size,80) downTo 4).firstOrNull{k->
             previous.takeLast(k)==current.take(k)
         }?:0
@@ -92,6 +120,6 @@ internal fun spreadLecture(items:List<NoteInput>):List<NoteInput>{
         next[item.raw.id]=index+1
         index to item
     }.sortedWith(compareBy<Pair<Int,NoteInput>>{it.first}
-        .thenBy{if(it.second.speech.isNotBlank() && it.second.ocr.isNotBlank())0 else 1})
+        .thenBy{when{it.second.speech.length>=400 && it.second.ocr.length>=35->0;it.second.speech.isNotBlank() && it.second.ocr.isNotBlank()->1;else->2}})
         .map{it.second}
 }
