@@ -5,9 +5,10 @@ import kotlin.math.*
 const val W=320
 const val H=180
 const val N=W*H
-data class Region(val left:Int=0,val right:Int=W,val mask:Long=0,val top:Int=0,val bottom:Int=H,val floating:Boolean=false) {
+data class Region(val left:Int=0,val right:Int=W,val mask:Long=0,val top:Int=0,val bottom:Int=H,val floating:Boolean=false,val zoomTile:Boolean=false) {
  fun active(x:Int,y:Int):Boolean {
     val cell=(y*8/H)*8+x*8/W
+    if(zoomTile && x>=248 && y<61)return false
     return x in left until right && y in top until bottom && (mask and (1L shl cell))==0L
  }
 }
@@ -29,12 +30,28 @@ fun compare(a:IntArray,b:IntArray,r:Region=Region()):Diff {
  val overlay=if(r.floating)BooleanArray(H){y->
     y in 139..159 && (y-2..y+2).any{label(a,it)||label(b,it)}
  }else null
+ // A two-line meeting toast may overlap the deck above the CC panel.
+ fun toast(f:IntArray):Boolean {
+    var rows=0
+    for(y in 96..121){
+       var dark=0
+       for(x in 100..191)if(f[y*W+x]<108)dark++
+       rows=if(dark>=86)rows+1 else 0
+       if(rows==3 && y>=101){
+          var edge=0
+          for(x in 100..191)if(f[(y-5)*W+x]-f[y*W+x]>80)edge++
+          if(edge>=30)return true
+       }
+    }
+    return false
+ }
+ val chat=r.zoomTile && (toast(a)||toast(b))
  var distance=0.0
  for(by in 0 until H step 12) for(bx in 0 until W step 16){
     var sx=0.0; var sy=0.0; var xx=0.0; var yy=0.0; var xy=0.0
     var m=0; var d=0
     for(y in by until by+12) for(x in bx until bx+16){
-       if(!r.active(x,y) || (overlay!=null && x<W/2 && overlay[y])) continue
+       if(!r.active(x,y) || (chat && y>=93 && x in 69..251) || (overlay!=null && x<W/2 && overlay[y])) continue
        val i=y*W+x; val u=a[i]; val v=b[i]
        sx+=u; sy+=v; xx+=u*u; yy+=v*v; xy+=u*v; m++
        if(abs(u-v)>32) d++
@@ -236,10 +253,38 @@ internal class CaptionBoundary{
     private var anchor=3*H/4
     private var current=3*H/4
     fun read(a:IntArray):Int{
-        current=ccTop(a)
+        current=minOf(ccTop(a),zoomBand(a))
         val limit=minOf(previous,anchor,current)
         previous=current
         return limit
     }
     fun accepted(){anchor=current}
+}
+
+// Zoom Android varies the height of its translucent caption panel even
+// when the speaker line has no bright ink. Look for its broad dark edge.
+internal fun zoomBand(a:IntArray):Int {
+    fun dark(y:Int):Int {
+        var n=0
+        for(x in 54..265)if(a[y*W+x]<105)n++
+        return n
+    }
+    for(y in 110..135){
+        if(dark(y)>186 && dark(y+1)>186 && dark(y-3)<145 &&
+           (y+2..y+17).count{dark(it)>165}>=10)return y-3
+    }
+    return 135
+}
+
+// A shared desktop in landscape with black gutters, Zoom controls on
+// the left and a floating speaker overlapping the upper right corner.
+internal fun zoomShare(a:IntArray,aspect:Float):Region? {
+    if(aspect !in 1.95f..2.45f)return null
+    fun lit(x:Int)=(56..106).count{a[it*W+x]>22}
+    if(lit(29)>7 || lit(290)>7)return null
+    val l=(31..55).firstOrNull{lit(it)>27}?:return null
+    val r=(288 downTo 264).firstOrNull{lit(it)>27}?.plus(1)?:return null
+    if(abs(l+r-W)>4)return null
+    val tile=(10..46).count{y->(289..309).count{a[y*W+it]>13}>=12}>=18
+    return Region(left=l+3,right=r-3,top=2,zoomTile=tile)
 }
