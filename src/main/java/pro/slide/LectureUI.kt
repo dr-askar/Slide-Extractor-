@@ -131,6 +131,8 @@ import kotlinx.coroutines.*
                     if(plan!=null && model.isNotBlank()){
                         Text(t("Rewrites unapproved drafts. Changing models can require new requests.","يعيد صياغة المسودات غير المعتمدة. تغيير النموذج قد يحتاج طلبات جديدة."),style=MaterialTheme.typography.bodySmall)
                         val remaining=plan.missing.size
+                        if(limit==2 && remaining>0)Text(t("All pending parts · up to ${minOf(6,remaining*2)} extra requests for missing replies.","كل الأجزاء الناقصة · حتى ${minOf(6,remaining*2)} طلبات إضافية عند التعثر."))
+                        if(plan.items.size>plan.missing.sumOf{it.size})Text(t("Saved explanations will be reused.","سيتم استكمال الشرح من حيث توقف."))
                         Text(t("$cap of $remaining requests · about $kb KiB of source text","$cap من $remaining طلب صياغة · نحو $kb كيلوبايت من نص المصدر"))
                         Text(t("Only permitted OCR and transcript text goes to ChatGPT. Uses plan quota. The provider may retain it. Saved replies are reused. Remaining parts keep their source.","تُرسل نصوص الشرائح والتفريغ فقط إلى ChatGPT من حصتك وقد يحتفظ بها. أرسل ما يحق لك مشاركته فقط. تُحفظ الأجوبة الناجحة وتبقى الأجزاء المتبقية بنصها الأصلي."))
                     }
@@ -141,13 +143,13 @@ import kotlinx.coroutines.*
         val ready=plan?:return@TextButton
         pending=Intent(c,Processor::class.java).setAction("export").putExtra("id",p.id)
             .putExtra("lectureBook",true).putExtra("applyReview",true).putExtra("snapshot",ready.fingerprint)
-            .putExtra("cap",cap).putExtra("lang",if(language==0)"ar" else "en")
+            .putExtra("allParts",ai && limit==2).putExtra("cap",cap).putExtra("lang",if(language==0)"ar" else "en")
             .putExtra("account",if(ai)account?.id.orEmpty() else "").putExtra("model",if(ai)model else "")
         save.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE);type="text/html"
             putExtra(Intent.EXTRA_LOCAL_ONLY,true);putExtra(Intent.EXTRA_TITLE,p.title+"-Lecture.html")
         })
     },enabled=!saving && !failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && models.any{it.first==model} && account!=null))){
-        Text(if(cap>0)t("Agree, group & save","أوافق على الدمج والحفظ")else t("Group & save HTML","دمج وحفظ HTML"))
+        Text(if(cap>0 && plan!=null && plan.items.size>plan.missing.sumOf{it.size})t("Resume & save","استكمال الشرح وحفظه")else if(cap>0)t("Agree, group & save","أوافق على الدمج والحفظ")else t("Group & save HTML","دمج وحفظ HTML"))
     }},dismissButton={TextButton({open=false},enabled=!saving){Text(t("Close","إغلاق"))}})
 }

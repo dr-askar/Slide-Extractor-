@@ -14,15 +14,14 @@ internal fun lectureSlides(p:Project,all:List<Slide>):List<Slide>{
 }
 private fun digestBook(s:String)=MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).hex()
 internal fun bookId(slides:List<Slide>)=digestBook(slides.joinToString("|"){it.id.toString()+":"+it.sourceId()+":"+digestBook(it.currentDraft())})
-internal class LecturePlan(c:Context,p:Project,val slides:List<Slide>,model:String,lang:String){
+internal class LecturePlan(c:Context,p:Project,val slides:List<Slide>,model:String,private val lang:String){
     val fingerprint=bookId(slides)
     val items=lectureInputs(if(model.isEmpty())slides else slides.map{if(it.approved)it else it.copy(draft="",sourceKey="")},p.screen && p.captions)
     private val dir=File(c.folder(p.id),"lecture-cache")
     val files=items.associate{it.key to File(dir,digestBook("v1|$model|$lang|"+it.raw.sourceId()+"|"+it.input)+".txt")}
-    // Spend the first requests across the lecture instead of exhausting
-    // them on a single long discussion. Rendering retains source order.
-    private val pending=items.filterNot{files.getValue(it.key).length()>0}
-    val missing=lectureBatches(if(!p.captions)pending else spreadLecture(pending))
+    fun cached(item:NoteInput):String?=files.getValue(item.key).takeIf{it.length()>0}?.readText()
+        ?.takeIf{lectureLanguage(it,lang=="Arabic")}
+    val missing=lectureBatches(items.filter{cached(it)==null})
     fun store(item:NoteInput,text:String){
         dir.mkdirs()
         val tmp=File.createTempFile("part",".tmp",dir)
@@ -44,27 +43,43 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
     fun checkStop(){if(Processor.pause)throw CancellationException("Paused")}
     val groups=plan.missing.take(cap)
     var error=""
-    for((n,g) in groups.withIndex()){
-        checkStop()
-        progress("ChatGPT · ${n+1} / ${groups.size}")
-        try{
-            check(BuildConfig.ASSISTED && keyId.isNotBlank() && model.isNotBlank())
-            val key=currentKey(this,keyId)
-            checkStop()
-            Metrics.smartRequest(true)
-            val start=android.os.SystemClock.elapsedRealtime()
-            val reply=try{planAnswer(key,model,lang,groupPrompt(g),true)}finally{Metrics.requestTime(android.os.SystemClock.elapsedRealtime()-start)}
-            val notes=groupAnswers(g,reply)?:error("Invalid response")
-            Metrics.groupResult(notes.size)
-            g.zip(notes).forEach{(item,note)->plan.store(item,note);Metrics.savedDraft()}
-        }catch(e:CancellationException){throw e}
-        catch(e:Exception){error=aiFailure(e);break}
-    }
     val ar=lang=="Arabic"
+    val retry=if(job.getBooleanExtra("allParts",false) && cap>0) minOf(6,groups.size*2) else 0
+    var calls=0
+    var delayed=false
+    fun ask(g:List<NoteInput>,again:Boolean):String{
+        checkStop()
+        check(BuildConfig.ASSISTED && keyId.isNotBlank() && model.isNotBlank())
+        val key=currentKey(this,keyId)
+        checkStop()
+        calls++
+        progress("ChatGPT · "+if(again)"↻ $calls" else "$calls / ${groups.size}")
+        Metrics.smartRequest(true)
+        val start=android.os.SystemClock.elapsedRealtime()
+        return try{planAnswer(key,model,lang,groupPrompt(g),true)}
+            finally{Metrics.requestTime(android.os.SystemClock.elapsedRealtime()-start)}
+    }
+    try{
+        runLectureBatches(groups,ar,retry,{g,_,again->
+            if(again && calls>=groups.size+retry)return@runLectureBatches "[]"
+            try{ask(g,again)}catch(e:Exception){
+                if(e is CancellationException)throw e
+                val temporary=(e is ServiceError && e.status in listOf(502,503,504)) ||
+                    e is java.net.SocketTimeoutException || e is java.net.SocketException ||
+                    (e is IllegalStateException && e.message=="Disconnected")
+                if(!temporary || retry==0 || delayed || again)throw e
+                delayed=true
+                repeat(12){checkStop();Thread.sleep(250)}
+                ask(g,true)
+            }
+        },{item,note->plan.store(item,note);Metrics.groupResult(1);Metrics.savedDraft()})
+    }catch(e:CancellationException){throw e}
+    catch(e:Exception){error=aiFailure(e)}
     fun pick(en:String,arabic:String)=if(ar)arabic else en
     val tmp=File.createTempFile("book",".html",cacheDir)
     val bySlide=plan.items.groupBy{it.raw.id}
-    val waiting=plan.files.values.count{it.length()==0L}
+    val available=plan.items.mapNotNull{item->plan.cached(item)?.let{item.key to it}}.toMap()
+    val waiting=plan.items.size-available.size
     val deck=plan.slides.filterNot{it.meetingInterval()}
     val breaks=plan.slides.filter{it.meetingInterval()}
     val gaps=deck.count{it.transcript.isBlank()}
@@ -76,6 +91,10 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
             <header id="top"><h1>$title</h1>${deck.size} ${pick("slides","شريحة")} · $gaps ${pick("without transcript","بلا تفريغ")}<br>""")
             if(breaks.isNotEmpty())out.html("<a href='#intervals'>"+pick("Meeting intervals and captions","فترات الاجتماع والنصوص المحفوظة")+" ("+breaks.size+")</a><br>")
             if(p.captions)out.html(pick("On-screen captions may have gaps.","ترجمة الشاشة قد تفوّت بعض الكلام.")+"<br>")
+            if(model.isNotBlank()){
+                out.html("${available.size} / ${plan.items.size} "+pick("parts explained","جزء تم شرحه")+" · $calls "+pick("requests","طلب")+"<br>")
+                if(waiting>0)out.html(pick("Resume with the same model and language in Reprocess lecture.","للاستكمال افتح إعادة معالجة المحاضرة واختر نفس النموذج واللغة.")+"<br>")
+            }
             if(waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
             if(error.isNotBlank())out.html(escapeHtml(error)+"<br>")
             out.html("</header>")
@@ -95,8 +114,8 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                     }finally{image.recycle()}
                 }
                 fun para(text:String){if(text.isNotBlank())out.html("<p dir=auto>"+escapeHtml(text)+"</p>")}
-                val notes=bySlide[s.id].orEmpty().mapNotNull{plan.files.getValue(it.key).takeIf{f->f.length()>0}?.readText()}
-                val saved=if((side || notes.isNotEmpty()) && !s.approved)"" else s.currentDraft()
+                val notes=bySlide[s.id].orEmpty().mapNotNull{available[it.key]}
+                val saved=if((model.isNotBlank() || side || notes.isNotEmpty()) && !s.approved)"" else s.currentDraft()
                 val body=if(saved.isNotEmpty())saved else notes.joinToString("\n\n")
                 if(notes.isNotEmpty() && notes.size<bySlide[s.id].orEmpty().size)out.html("<small>"+pick("Partial explanation · full saved source below","شرح جزئي · النص المحفوظ كاملاً بالأسفل")+"</small><br>")
                 if(body.isNotEmpty()){
@@ -107,6 +126,8 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                     para(body)
                 }
                 val readingCopy=p.captions && !side && s.transcript.isNotBlank()
+                if(!side && model.isNotBlank() && body.isBlank() && !bySlide[s.id].isNullOrEmpty())
+                    out.html("<strong>"+pick("Explanation pending · original below","الشرح قيد الانتظار · النص الأصلي بالأسفل")+"</strong><br>")
                 if(readingCopy && body.isBlank()){
                     out.html("<small>"+pick("On-screen captions · unverified","ترجمة الشاشة · تحتاج مراجعة")+"</small>")
                     val cleaned=studySpeech(s.transcript)
@@ -138,5 +159,5 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
         requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{out->tmp.inputStream().use{it.copyTo(out)}}
     }finally{tmp.delete()}
     if(job.getBooleanExtra("applyReview",false) && rows!=all)Library.of(this).applyReview(p.id,all,rows)
-    return if(error.isNotEmpty())error else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
+    return if(error.isNotEmpty())"$error · $waiting" else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
 }

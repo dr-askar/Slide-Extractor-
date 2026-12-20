@@ -1,5 +1,7 @@
 package pro.slide
 
+import kotlinx.serialization.json.*
+
 // Never change the stored transcript. Only remove exact adjacent copies
 // and growing caption prefixes from the version used for inference.
 internal fun lectureClean(text:String):String {
@@ -35,7 +37,7 @@ internal fun lectureBatches(items:List<NoteInput>):List<List<NoteInput>>{
     val batches=mutableListOf<List<NoteInput>>()
     var group=emptyList<NoteInput>()
     for(item in items){
-        if(group.isNotEmpty() && (group.size>=4 || groupPrompt(group+item).length>7200)){
+        if(group.isNotEmpty() && (group.size>=16 || groupPrompt(group+item).length>16000)){
             batches+=group
             group=emptyList()
         }
@@ -122,4 +124,48 @@ internal fun spreadLecture(items:List<NoteInput>):List<NoteInput>{
     }.sortedWith(compareBy<Pair<Int,NoteInput>>{it.first}
         .thenBy{when{it.second.speech.length>=400 && it.second.ocr.length>=35->0;it.second.speech.isNotBlank() && it.second.ocr.isNotBlank()->1;else->2}})
         .map{it.second}
+}
+
+
+internal fun lectureLanguage(text:String,ar:Boolean):Boolean{
+    val arabic=text.count{it.isLetter() && it in '\u0600'..'\u06ff'}
+    val latin=text.count{it in 'a'..'z' || it in 'A'..'Z'}
+    return if(ar)arabic>=2 && arabic*5>=latin else latin>0 && latin>=arabic
+}
+
+// Keep only unambiguous records. Never assign a neighbour's answer by position.
+internal fun lectureAnswers(items:List<NoteInput>,reply:String,ar:Boolean):Map<String,String>{
+    val plain=reply.trim().let{
+        if(it.startsWith("```") && it.endsWith("```"))it.substringAfter('\n',"").removeSuffix("```").trim() else it
+    }
+    val rows=try{Json.parseToJsonElement(plain) as? JsonArray}catch(_:IllegalArgumentException){null}?:return emptyMap()
+    val byKey=rows.filterIsInstance<JsonObject>().groupBy{(it["id"] as? JsonPrimitive)?.content}
+    val valid=mutableMapOf<String,String>()
+    for(item in items){
+        val row=byKey[item.key]?.singleOrNull()?:continue
+        val note=groupAnswers(listOf(item),"[$row]")?.singleOrNull()?:continue
+        if(lectureLanguage(note,ar))valid[item.key]=note
+    }
+    return valid
+}
+
+internal fun runLectureBatches(groups:List<List<NoteInput>>,ar:Boolean,extra:Int,
+    request:(List<NoteInput>,Int,Boolean)->String,save:(NoteInput,String)->Unit):Int{
+    var calls=0
+    val retry=mutableListOf<List<NoteInput>>()
+    fun send(g:List<NoteInput>,second:Boolean){
+        val result=lectureAnswers(g,request(g,++calls,second),ar)
+        val missing=g.filter{item->
+            val note=result[item.key]
+            if(note!=null)save(item,note)
+            note==null
+        }
+        if(!second && missing.isNotEmpty()){
+            val size=if(missing.size==g.size && g.size>1)(g.size+1)/2 else missing.size
+            retry.addAll(missing.chunked(size))
+        }
+    }
+    for(g in groups)send(g,false)
+    for(g in retry.take(extra))send(g,true)
+    return calls
 }
