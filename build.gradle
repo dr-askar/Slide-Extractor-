@@ -21,8 +21,8 @@ android {
    targetSdk 35
    // All assisted releases share this ID. Never derive it from a version.
    if(project.hasProperty("assisted")) applicationIdSuffix ".stable"
-   versionCode 31
-   versionName '0.6.0-p21'
+   versionCode 32
+   versionName '0.6.0-p22'
    buildConfigField "boolean", "ASSISTED", project.hasProperty("assisted").toString()
    manifestPlaceholders = [appLabel: "SlideExtract $versionName"]
    ndk { if (project.hasProperty("phone")) abiFilters "arm64-v8a"

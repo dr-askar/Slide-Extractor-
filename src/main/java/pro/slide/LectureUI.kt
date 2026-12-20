@@ -33,6 +33,7 @@ import kotlinx.coroutines.*
     var ai by remember{mutableStateOf(false)}
     var reload by remember{mutableIntStateOf(0)}
     var account by remember{mutableStateOf<Credential?>(null)}
+    var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
     var model by remember{mutableStateOf("")}
     var loading by remember{mutableStateOf(false)}
     var language by remember{mutableIntStateOf(if(ar)0 else 1)}
@@ -43,11 +44,14 @@ import kotlinx.coroutines.*
         catch(e:Exception){failed=true}
     }
     LaunchedEffect(ai,reload){
-        account=null;model="";loading=ai
+        account=null;models=emptyList();model="";loading=ai
         if(ai)try{
             val key=withContext(Dispatchers.IO){Vault.list(c).firstOrNull{it.plan}}
             account=key
-            if(key!=null)model=withContext(Dispatchers.IO){catalog(c,key.id).first().first}
+            if(key!=null){
+                models=withContext(Dispatchers.IO){catalog(c,key.id)}
+                model=c.preferredPlanModel(key.id,models)
+            }
         }catch(e:CancellationException){throw e}
         catch(_:Exception){model=""}
         finally{loading=false}
@@ -78,12 +82,14 @@ import kotlinx.coroutines.*
             if(ai){
                 if(loading)LinearProgressIndicator()
                 else if(account==null)AccountSettings{reload++}
-                else if(model.isBlank())TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
+                else if(models.isEmpty())TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
                 else{
-                    Text(account!!.name+" · "+model)
+                    Text(account!!.name)
+                    PlanPicker(account!!.id,models,model){model=it}
                     Options(t("Language","اللغة"),listOf("العربية","English"),language){language=it}
                     Options(t("Request limit","سقف طلبات الصياغة"),listOf("5","20",t("All","الكل")),limit){limit=it}
-                    if(plan!=null){
+                    if(plan!=null && model.isNotBlank()){
+                        Text(t("Changing models can require new requests.","تغيير النموذج قد يحتاج طلبات جديدة."),style=MaterialTheme.typography.bodySmall)
                         val remaining=plan.missing.size
                         Text(t("$cap of $remaining requests · about $kb KiB of source text","$cap من $remaining طلب صياغة · نحو $kb كيلوبايت من نص المصدر"))
                         Text(t("Only permitted OCR and transcript text goes to ChatGPT. Uses plan quota. The provider may retain it. Saved replies are reused. Remaining parts keep their source.","تُرسل نصوص الشرائح والتفريغ فقط إلى ChatGPT من حصتك وقد يحتفظ بها. أرسل ما يحق لك مشاركته فقط. تُحفظ الأجوبة الناجحة وتبقى الأجزاء المتبقية بنصها الأصلي."))
@@ -101,7 +107,7 @@ import kotlinx.coroutines.*
             addCategory(Intent.CATEGORY_OPENABLE);type="text/html"
             putExtra(Intent.EXTRA_LOCAL_ONLY,true);putExtra(Intent.EXTRA_TITLE,p.title+"-Lecture.html")
         })
-    },enabled=!failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && account!=null))){
+    },enabled=!failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && models.any{it.first==model} && account!=null))){
         Text(if(cap>0)t("Agree & save","أوافق وأحفظ")else t("Save locally","حفظ محلي"))
     }},dismissButton={TextButton({open=false}){Text(t("Close","إغلاق"))}})
 }

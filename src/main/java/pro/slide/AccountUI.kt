@@ -141,7 +141,8 @@ import kotlinx.coroutines.*
                 loading=true
                 try{
                     models=withContext(Dispatchers.IO){catalog(c,account.id)}
-                    model=models.first().first
+                    check(models.isNotEmpty())
+                    model=c.preferredPlanModel(account.id,models)
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){failure=true}
                 finally{loading=false}
@@ -171,7 +172,7 @@ import kotlinx.coroutines.*
                 Text("ChatGPT · "+account.name)
                 if(loading)LinearProgressIndicator()
                 if(failure)TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
-                if(model.isNotEmpty())Text(model,style=MaterialTheme.typography.bodySmall)
+                if(models.isNotEmpty())PlanPicker(account.id,models,model){model=it}
             }else AccountSettings{reload++}
             TextButton({simple=false}){Text(t("Other models and settings","نماذج وإعدادات أخرى"))}
          }else if(!consent){
@@ -192,7 +193,7 @@ import kotlinx.coroutines.*
                         Usage()
                         if(loading)LinearProgressIndicator()
                         if(failure)TextButton({reload++}){Text(t("Model list unavailable · retry","تعذّر تحميل النماذج · إعادة المحاولة"))}
-                        if(models.isNotEmpty())Options(t("Model","النموذج"),models.map{it.second},models.indexOfFirst{it.first==model}.coerceAtLeast(0)){model=models[it].first}
+                        if(models.isNotEmpty())PlanPicker(account.id,models,model){model=it}
                     }else OutlinedTextField(model,{model=it.trim()},singleLine=true,label={Text(t("Model ID","معرّف النموذج"))})
                 }
             }
