@@ -343,6 +343,13 @@ private fun Home(language:()->Unit){
    val probe=Processor.probeLabel.collectAsState().value
    val taskLabel=if(running && probe.isNotBlank())t("Speed test","اختبار السرعة") else if(running && Processor.exporting.collectAsState().value)Processor.exportLabel.collectAsState().value.ifBlank{"Export…"} else p.state
    if(!setup || running)Text("${slides.count{!it.hidden}} "+(if(p.audioOnly)t("sections","مقطع")else t("slides","شريحة"))+"  ·  "+taskLabel,color=sea,maxLines=2)
+   if(active==null && busy.isEmpty() && slides.any{!it.hidden}){
+      if(reading && p.live){
+         Button({c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))},Modifier.fillMaxWidth()){
+             Text(t("Reprocess · finish reading slides","إعادة المعالجة · إكمال قراءة الشرائح"))
+         }
+      }else LectureButton(p)
+   }
    if(!setup && moreTools && active==null && busy.isEmpty())Diagnostics(p)
    if(running) {
      LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=10.dp))
@@ -420,7 +427,6 @@ private fun Home(language:()->Unit){
      if(p.screen && slides.isEmpty() && p.state=="No visible slides")
        Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
      if(!reading && active==null && slides.any{!it.hidden}){
-        LectureButton(p)
         val readyDrafts=remember(slides){slides.filterNot{it.hidden || it.draft.isBlank()}
            .map{it.withRepeats(slides)}.filter{it.currentDraft().isNotBlank()}}
         val reviewed=readyDrafts.count{it.approved}
@@ -428,7 +434,7 @@ private fun Home(language:()->Unit){
         val total=slides.count{!it.hidden}
         Text(t("$reviewed reviewed · $usable drafts · ${total-readyDrafts.size} without notes",
           "$reviewed معتمدة · $usable مسودة · ${total-readyDrafts.size} بلا صياغة"),style=MaterialTheme.typography.bodySmall)
-        if(usable>0){
+        if(usable>0 && (!p.live || moreTools)){
            Button({requestFile(Format.DRAFTS)},Modifier.fillMaxWidth()){
               Text(t("PDF + AI drafts · use saved notes","تصدير المسودات المحفوظة · PDF"))
            }
@@ -446,7 +452,7 @@ private fun Home(language:()->Unit){
            }){f->if(f==Format.INK || f==Format.CLEAN)pendingPrint=f else requestFile(f)}
            val remain=remember(slides){slides.count{!it.hidden && it.canWrite() &&
               (it.draft.isEmpty() || it.withRepeats(slides).currentDraft().isEmpty())}}
-           if(BuildConfig.ASSISTED)BatchButton(p,false){ }
+           if(BuildConfig.ASSISTED && (!p.live || moreTools))BatchButton(p,false){ }
            if(remain>0 && (!BuildConfig.ASSISTED || moreTools))RewriteButton(p)
            else if(slides.any{it.draft.isNotBlank()})Text(
              t("Open a slide to review","افتح شريحة للمراجعة"),Modifier.align(Alignment.CenterVertically),color=sea)
@@ -454,9 +460,7 @@ private fun Home(language:()->Unit){
      }
      TextButton({moreTools=!moreTools}){Text(if(moreTools)t("Fewer tools  −","إخفاء الأدوات  −") else t("More tools  +","أدوات إضافية  +"))}
      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(reading && p.live)Button({
-           c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))
-        },enabled=active==null){Text(t("Finish reading slides","أكمل قراءة الشرائح"))}
+
         if(!reading && p.screen && p.captions && !p.lightZoom && slides.any{!it.hidden})
            CaptionTools(p,active==null)
         if(!reading && !missingAudio && p.voice!="off" && slides.any{(!it.hidden || it.repeatOf>0) && !it.spoken} && (p.live || p.pos>=p.duration)){

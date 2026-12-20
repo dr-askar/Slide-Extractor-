@@ -184,40 +184,4 @@ private fun printCopy(src:Bitmap,f:Format):Bitmap {
  return dest
 }
 
-// Group only neighboring, unedited Zoom captures for the study copy.
-// Keep the database, raw text, order and original timestamps intact.
-internal fun zoomStudyGroups(items:List<Slide>):List<Slide>{
-    val result=ArrayList<Slide>()
-    var anchor:IntArray?=null
-    var buffer=StringBuilder()
-    var first:Slide?=null
-    fun finish(){
-        first?.let{result+=it.copy(transcript=buffer.toString())}
-        buffer=StringBuilder()
-        first=null
-        anchor=null
-    }
-    for(s in items){
-        if(s.note.isNotBlank() || s.draft.isNotBlank() || s.approved || s.hidden || s.discussion){
-            finish();result+=s;continue
-        }
-        val bitmap=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=4})
-        if(bitmap==null){finish();result+=s;continue}
-        val aspect=bitmap.width.toFloat()/bitmap.height
-        val a=try{signature(bitmap)}finally{bitmap.recycle()}
-        val region=zoomShare(a,aspect)
-        if(region==null || !region.zoomTile){finish();result+=s;continue}
-        val old=anchor
-        if(old!=null){
-            val limit=minOf(zoomBand(old),zoomBand(a),ccTop(old),ccTop(a))
-            if(compare(old,a,region.copy(bottom=limit)).changed || s.time<first!!.time)finish()
-        }
-        if(first==null){first=s;anchor=a}
-        if(s.transcript.isNotBlank()){
-            if(buffer.isNotEmpty())buffer.append("\n\n")
-            buffer.append("[").append(stamp(s.time)).append("] ").append(s.transcript)
-        }
-    }
-    finish()
-    return result
-}
+internal fun zoomStudyGroups(items:List<Slide>)=reviewCards(reviewRows(items,true))

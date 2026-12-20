@@ -10,14 +10,13 @@ import java.io.*
 import java.security.MessageDigest
 
 internal fun lectureSlides(p:Project,all:List<Slide>):List<Slide>{
-    val slides=all.filterNot{it.hidden}.map{it.withRepeats(all)}
-    return if(p.lightZoom)zoomStudyGroups(slides) else slides
+    return reviewCards(if(p.audioOnly)all else reviewRows(all,p.screen && p.captions))
 }
 private fun digestBook(s:String)=MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).hex()
 internal fun bookId(slides:List<Slide>)=digestBook(slides.joinToString("|"){it.id.toString()+":"+it.sourceId()+":"+digestBook(it.currentDraft())})
 internal class LecturePlan(c:Context,p:Project,val slides:List<Slide>,model:String,lang:String){
     val fingerprint=bookId(slides)
-    val items=lectureInputs(slides)
+    val items=lectureInputs(if(model.isEmpty())slides else slides.map{if(it.approved)it else it.copy(draft="",sourceKey="")})
     private val dir=File(c.folder(p.id),"lecture-cache")
     val files=items.associate{it.key to File(dir,digestBook("v1|$model|$lang|"+it.raw.sourceId()+"|"+it.input)+".txt")}
     val missing=lectureBatches(items.filterNot{files.getValue(it.key).length()>0})
@@ -35,7 +34,9 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
     val model=job.getStringExtra("model").orEmpty()
     val keyId=job.getStringExtra("account").orEmpty()
     val cap=job.getIntExtra("cap",0).coerceAtLeast(0)
-    val plan=LecturePlan(this,p,lectureSlides(p,all),model,lang)
+    val rows=if(p.audioOnly)all else reviewRows(all,p.screen && p.captions){Processor.pause}
+    val cards=reviewCards(rows)
+    val plan=LecturePlan(this,p,cards,model,lang)
     check(plan.fingerprint==job.getStringExtra("snapshot")){"Slides changed · راجع المحاضرة مجدداً"}
     fun checkStop(){if(Processor.pause)throw CancellationException("Paused")}
     val groups=plan.missing.take(cap)
@@ -86,7 +87,7 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 }
                 fun para(text:String){if(text.isNotBlank())out.html("<p dir=auto>"+escapeHtml(text)+"</p>")}
                 val notes=bySlide[s.id].orEmpty().mapNotNull{plan.files.getValue(it.key).takeIf{f->f.length()>0}?.readText()}
-                val saved=s.currentDraft()
+                val saved=if(notes.isNotEmpty() && !s.approved)"" else s.currentDraft()
                 val body=if(saved.isNotEmpty())saved else notes.joinToString("\n\n")
                 if(notes.isNotEmpty() && notes.size<bySlide[s.id].orEmpty().size)out.html("<small>"+pick("Partial explanation · full saved source below","شرح جزئي · النص المحفوظ كاملاً بالأسفل")+"</small><br>")
                 if(body.isNotEmpty()){
@@ -101,12 +102,20 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 out.html("<details"+(if(body.isBlank() || notes.size<bySlide[s.id].orEmpty().size)" open" else "")+"><summary>"+pick("Saved source","النص المحفوظ")+"</summary>")
                 para(s.transcript)
                 para(s.readableText())
-                out.html("</details><a href='#top'>↑</a></article>")
+                out.html("</details>")
+                val archive=rows.filter{(it.id==s.id || it.repeatOf==s.id) && it.draft.isNotBlank() && it.draft!=saved}
+                if(archive.isNotEmpty()){
+                    out.html("<details><summary>"+pick("Previous drafts","المسودات السابقة")+"</summary>")
+                    for(old in archive)para("["+stamp(old.time)+"] "+old.draft)
+                    out.html("</details>")
+                }
+                out.html("<a href='#top'>↑</a></article>")
             }
             out.html("</html>")
         }
         checkStop()
         requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{out->tmp.inputStream().use{it.copyTo(out)}}
     }finally{tmp.delete()}
+    if(job.getBooleanExtra("applyReview",false) && rows!=all)Library.of(this).applyReview(p.id,all,rows)
     return if(error.isNotEmpty())error else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
 }

@@ -26,9 +26,13 @@ import kotlinx.coroutines.*
             catch(e:Exception){c.message(if(ar)"تعذّر البدء" else "Could not start")}
         }
     }
-    Button({open=true},Modifier.fillMaxWidth()){Text(t("Review & create lecture","مراجعة وإنشاء ملف المحاضرة"))}
+    Button({open=true},Modifier.fillMaxWidth()){Text(t("Reprocess lecture","إعادة معالجة المحاضرة"))}
     if(!open)return
     var slides by remember{mutableStateOf<List<Slide>?>(null)}
+    var before by remember{mutableStateOf(emptyList<Slide>())}
+    var after by remember{mutableStateOf(emptyList<Slide>())}
+    var saving by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
     var failed by remember{mutableStateOf(false)}
     var ai by remember{mutableStateOf(false)}
     var reload by remember{mutableIntStateOf(0)}
@@ -39,7 +43,16 @@ import kotlinx.coroutines.*
     var language by remember{mutableIntStateOf(if(ar)0 else 1)}
     var limit by remember{mutableIntStateOf(0)}
     LaunchedEffect(p.id){
-        try{slides=withContext(Dispatchers.IO){lectureSlides(p,Library.of(c).forExport(p.id))}}
+        try{
+            val result=withContext(Dispatchers.IO){
+                val rows=Library.of(c).forExport(p.id)
+                val updated=if(p.audioOnly)rows else reviewRows(rows,p.screen && p.captions){!isActive}
+                Triple(rows,updated,reviewCards(updated))
+            }
+            before=result.first
+            after=result.second
+            slides=result.third
+        }
         catch(e:CancellationException){throw e}
         catch(e:Exception){failed=true}
     }
@@ -67,18 +80,43 @@ import kotlinx.coroutines.*
     }
     val cap=if(!ai || plan==null)0 else minOf(plan.missing.size,listOf(5,20,Int.MAX_VALUE)[limit])
     val kb=remember(plan,cap){((plan?.missing?.take(cap)?.sumOf{groupPrompt(it).toByteArray().size.toLong()}?:0L)+1023)/1024}
-    AlertDialog(onDismissRequest={open=false},title={Text(t("Lecture review","مراجعة المحاضرة"))},text={
+    fun applyLocal(undo:Boolean){
+        saving=true
+        scope.launch{
+            try{
+                withContext(Dispatchers.IO){
+                    val db=Library.of(c)
+                    if(undo)db.undoReview(p.id) else db.applyReview(p.id,before,after)
+                }
+                open=false
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){failed=true}
+            finally{saving=false}
+        }
+    }
+    AlertDialog(onDismissRequest={if(!saving)open=false},title={Text(t("Reprocess lecture","إعادة معالجة المحاضرة"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(failed)Text(t("Could not check the slides","تعذّر فحص الشرائح"))
-            else if(slides==null)LinearProgressIndicator()
+            else if(slides==null || saving){
+                Text(t("Checking saved images on this device…","فحص الصور المحفوظة على الجهاز…"))
+                LinearProgressIndicator()
+            }
             slides?.let{list->
+                val original=before.count{!it.hidden}
+                val removed=original-list.size
+                if(removed>0)Text(t("$original → ${list.size} · $removed repeats","من $original إلى ${list.size} شريحة · $removed تكرار"))
+                else Text(t("No new repeats detected","ما في تكرارات جديدة مؤكدة"))
                 val n=list.count{it.transcript.isBlank()}
                 Text(t("${list.size} slides · $n without speech","${list.size} شريحة · $n بلا تفريغ"))
                 if(n>0)Text(list.filter{it.transcript.isBlank()}.take(4).joinToString(" · "){stamp(it.time)})
                 if(p.captions)Text(t("Visible captions can miss speech.","ترجمة الشاشة قد تفوّت بعض الكلام."))
             }
-            Text(t("Offline HTML with clear slides and expandable saved text.","ملف HTML يفتح دون إنترنت. تظهر كل شريحة ومعها النص المحفوظ."))
-            if(BuildConfig.ASSISTED)Setting(t("Explain with ChatGPT","صياغة الشرح عبر ChatGPT"),ai){ai=it}
+            Text(t("Local grouping keeps original images and speech. Save an offline HTML copy or apply in the app.","الدمج محلي ويحافظ على الصور والنص. احفظ ملف HTML أو طبّق الدمج داخل التطبيق."))
+            if(BuildConfig.ASSISTED)Setting(t("Add ChatGPT explanation","إضافة شرح بالذكاء الاصطناعي · ChatGPT"),ai){ai=it}
+            if(!ai && slides!=null && !failed && !saving){
+                if(before!=after)Button({applyLocal(false)},Modifier.fillMaxWidth()){Text(t("Apply grouping only","دمج التكرار داخل التطبيق"))}
+                if(before.any{it.reviewRepeat()})TextButton({applyLocal(true)}){Text(t("Undo previous grouping","تراجع عن الدمج السابق"))}
+            }
             if(ai){
                 if(loading)LinearProgressIndicator()
                 else if(account==null)AccountSettings{reload++}
@@ -89,7 +127,7 @@ import kotlinx.coroutines.*
                     Options(t("Language","اللغة"),listOf("العربية","English"),language){language=it}
                     Options(t("Request limit","سقف طلبات الصياغة"),listOf("5","20",t("All","الكل")),limit){limit=it}
                     if(plan!=null && model.isNotBlank()){
-                        Text(t("Changing models can require new requests.","تغيير النموذج قد يحتاج طلبات جديدة."),style=MaterialTheme.typography.bodySmall)
+                        Text(t("Rewrites unapproved drafts. Changing models can require new requests.","يعيد صياغة المسودات غير المعتمدة. تغيير النموذج قد يحتاج طلبات جديدة."),style=MaterialTheme.typography.bodySmall)
                         val remaining=plan.missing.size
                         Text(t("$cap of $remaining requests · about $kb KiB of source text","$cap من $remaining طلب صياغة · نحو $kb كيلوبايت من نص المصدر"))
                         Text(t("Only permitted OCR and transcript text goes to ChatGPT. Uses plan quota. The provider may retain it. Saved replies are reused. Remaining parts keep their source.","تُرسل نصوص الشرائح والتفريغ فقط إلى ChatGPT من حصتك وقد يحتفظ بها. أرسل ما يحق لك مشاركته فقط. تُحفظ الأجوبة الناجحة وتبقى الأجزاء المتبقية بنصها الأصلي."))
@@ -100,14 +138,14 @@ import kotlinx.coroutines.*
     },confirmButton={TextButton({
         val ready=plan?:return@TextButton
         pending=Intent(c,Processor::class.java).setAction("export").putExtra("id",p.id)
-            .putExtra("lectureBook",true).putExtra("snapshot",ready.fingerprint)
+            .putExtra("lectureBook",true).putExtra("applyReview",true).putExtra("snapshot",ready.fingerprint)
             .putExtra("cap",cap).putExtra("lang",if(language==0)"ar" else "en")
             .putExtra("account",if(ai)account?.id.orEmpty() else "").putExtra("model",if(ai)model else "")
         save.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE);type="text/html"
             putExtra(Intent.EXTRA_LOCAL_ONLY,true);putExtra(Intent.EXTRA_TITLE,p.title+"-Lecture.html")
         })
-    },enabled=!failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && models.any{it.first==model} && account!=null))){
-        Text(if(cap>0)t("Agree & save","أوافق وأحفظ")else t("Save locally","حفظ محلي"))
-    }},dismissButton={TextButton({open=false}){Text(t("Close","إغلاق"))}})
+    },enabled=!saving && !failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && models.any{it.first==model} && account!=null))){
+        Text(if(cap>0)t("Agree, group & save","أوافق على الدمج والحفظ")else t("Group & save HTML","دمج وحفظ HTML"))
+    }},dismissButton={TextButton({open=false},enabled=!saving){Text(t("Close","إغلاق"))}})
 }

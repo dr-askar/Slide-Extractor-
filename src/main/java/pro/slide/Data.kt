@@ -120,6 +120,17 @@ abstract class Store {
    save(p)
    return result
  }
+ @Transaction open fun applyReview(id:Long,before:List<Slide>,after:List<Slide>){
+    require(before.size==after.size && forExport(id)==before)
+    for((i,s) in after.withIndex()){
+        if(before[i]==s)continue
+        require(s.project==id && before[i].id==s.id && s.reviewRepeat() && !before[i].hidden && !before[i].approved)
+        put(s)
+    }
+ }
+ @Transaction open fun undoReview(id:Long){
+    for(s in forExport(id))if(s.reviewRepeat())put(s.copy(hidden=false,repeatOf=0L,flag=s.flag.removePrefix(REVIEW_REPEAT)))
+ }
  @Transaction open fun writeBatch(items:List<Slide>){
     items.forEach{write(it)}
  }
