@@ -7,7 +7,7 @@ import kotlin.math.sin
 
 class CloudSpeechTest {
     @Test fun fourRounds(){
-        for(n in 1..3)for(reason in listOf("429","401","403","503","network")){
+        for(n in listOf(1,2,3,4,25,100))for(reason in listOf("429","401","403","503","network")){
             val r=GroqRoute(n)
             val actual=mutableListOf<Int>()
             repeat(n*4){
@@ -26,7 +26,13 @@ class CloudSpeechTest {
         assertFalse(route.canRetry("network",true))
         assertFalse(route.canRetry("quota",false))
         assertFalse(route.canRetry("400",false))
-        assertTrue(audioSlots(true).intersect(audioSlots(false).toSet()).isEmpty())
+        val keys=(1..100).map{Credential("id$it",audioName(false,it),GROQ,"test$it")}+
+            Credential("paid","Paid",GROQ,"paid-test")
+        assertEquals(100,audioOrder(keys,false,"id99",true).size)
+        assertEquals(listOf("id99","id100","id1"),audioOrder(keys,false,"id99",true).take(3).map{it.id})
+        assertEquals("Free 4",audioOrder(keys,false,"id4",false).single().name)
+        assertTrue(audioOrder(keys,false,"paid",true).isEmpty())
+        assertEquals("paid",audioOrder(keys,true,"paid",true).single().id)
     }
     @Test fun waitPolicy(){
         assertEquals(2500L,retryDelay("2.5",0))

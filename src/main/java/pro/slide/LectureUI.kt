@@ -36,6 +36,8 @@ import kotlinx.coroutines.*
     var failed by remember{mutableStateOf(false)}
     var ai by remember{mutableStateOf(false)}
     var reload by remember{mutableIntStateOf(0)}
+    var accounts by remember{mutableStateOf(emptyList<Credential>())}
+    var selectedId by remember{mutableStateOf("")}
     var account by remember{mutableStateOf<Credential?>(null)}
     var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
     var model by remember{mutableStateOf("")}
@@ -56,10 +58,11 @@ import kotlinx.coroutines.*
         catch(e:CancellationException){throw e}
         catch(e:Exception){failed=true}
     }
-    LaunchedEffect(ai,reload){
+    LaunchedEffect(ai,reload,selectedId){
         account=null;models=emptyList();model="";loading=ai
         if(ai)try{
-            val key=withContext(Dispatchers.IO){Vault.list(c).firstOrNull{it.plan}}
+            accounts=withContext(Dispatchers.IO){Vault.list(c).filter{it.plan}}
+            val key=accounts.firstOrNull{it.id==selectedId}?:accounts.firstOrNull()
             account=key
             if(key!=null){
                 models=withContext(Dispatchers.IO){catalog(c,key.id)}
@@ -120,11 +123,11 @@ import kotlinx.coroutines.*
                 if(before.any{it.reviewRepeat() || it.meetingInterval()})TextButton({applyLocal(true)}){Text(t("Undo previous grouping","تراجع عن الدمج السابق"))}
             }
             if(ai){
+                if(accounts.isNotEmpty())CredentialPicker(accounts,account?.id?:selectedId,true){if(it!=account?.id){account=null;models=emptyList();model="";selectedId=it;reload++}}
+                AccountSettings{reload++}
                 if(loading)LinearProgressIndicator()
-                else if(account==null)AccountSettings{reload++}
-                else if(models.isEmpty())TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
+                else if(account==null || models.isEmpty())TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
                 else{
-                    Text(account!!.name)
                     PlanPicker(account!!.id,models,model){model=it}
                     Options(t("Language","اللغة"),listOf("العربية","English"),language){language=it}
                     Options(t("Request limit","سقف طلبات الصياغة"),listOf("5","20",t("All","الكل")),limit){limit=it}

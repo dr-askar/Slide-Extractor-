@@ -53,7 +53,7 @@ import kotlinx.coroutines.*
         }
     }
     fun login(chat:Boolean){
-        val label=name.trim().ifEmpty{if(chat)"ChatGPT" else "OpenRouter ${items.size+1}"}
+        val label=name.trim().ifEmpty{if(chat)"ChatGPT #${items.count{it.plan}+1}" else "OpenRouter ${items.size+1}"}
         run{
             val item=connectAccount(c,chat,label)
             currentCoroutineContext().ensureActive()
@@ -176,7 +176,8 @@ import kotlinx.coroutines.*
             if(!book)Text(if(audio.mode!=0 && canStream)t("Groq transcribes the audio. ChatGPT receives the text.","يفرّغ Groq الصوت ويتلقى ChatGPT النص.") else if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
             Options(t("Notes language","لغة الملاحظات"),langs,language){language=it}
             if(account?.plan==true){
-                Text("ChatGPT · "+account.name)
+                CredentialPicker(keys.filter{it.plan},selected,true){if(it!=selected){model="";models=emptyList();selected=it}}
+                AccountSettings{reload++}
                 if(loading)LinearProgressIndicator()
                 if(failure)TextButton({reload++}){Text(t("Retry connection","إعادة الاتصال"))}
                 if(models.isNotEmpty())PlanPicker(account.id,models,model){model=it}
@@ -194,7 +195,7 @@ import kotlinx.coroutines.*
             if(online){
                 AccountSettings{reload++}
                 if(account!=null){
-                    Options(t("Account","الحساب"),keys.map{it.kind+" · "+it.name},keys.indexOf(account)){selected=keys[it].id}
+                    CredentialPicker(keys,selected,true){if(it!=selected){model="";models=emptyList();selected=it}}
                     if(account.plan){
                         Text(t("Using ChatGPT plan","باستخدام اشتراك ChatGPT"))
                         Usage()
@@ -274,4 +275,20 @@ import kotlinx.coroutines.*
            }
        },enabled=valid){Text(if(!consent && !simple)t("Review","مراجعة")else if(book)t("Agree & create HTML","أوافق وأبدأ إنشاء HTML")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
        dismissButton={TextButton({if(consent)consent=false else open=false}){Text(t("Back","رجوع"))}})
+}
+
+@Composable internal fun CredentialPicker(items:List<Credential>,selected:String,enabled:Boolean,onPick:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    val active=items.firstOrNull{it.id==selected}
+    Box{
+        OutlinedButton({expanded=true},enabled=enabled,modifier=Modifier.fillMaxWidth()){
+            Text((active?.let{it.kind+" · "+it.name}?:t("Choose saved key","اختيار مفتاح محفوظ"))+" ▾")
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+            items.forEachIndexed{index,item->
+                DropdownMenuItem(text={Text((if(item.id==selected)"✓ " else "")+"${index+1} · "+item.kind+" · "+item.name)},
+                    onClick={expanded=false;onPick(item.id)})
+            }
+        }
+    }
 }

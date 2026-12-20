@@ -31,18 +31,27 @@ import kotlinx.coroutines.*
     if(value.mode>0)TextButton({chosen=value.mode}){Text(t("Manage Groq keys","إدارة مفاتيح Groq"))}
     if(value.mode>0 && live)Text(if(value.during)t("Send while recording","الإرسال أثناء التسجيل") else t("Send after recording","الإرسال بعد التسجيل"))
     if(chosen==0)return
-    var slot by remember(chosen){mutableIntStateOf(0)}
-    val name=audioSlots(chosen==2)[slot]
+    var items by remember(chosen){mutableStateOf(emptyList<Credential>())}
+    var current by remember(chosen){mutableStateOf(value.keyId)}
+    val saved=items.find{it.id==current}
+    val nextNumber=(items.maxOfOrNull{audioNumber(chosen==2,it.name)}?:0)+1
+    val name=saved?.name?:audioName(chosen==2,nextNumber)
     var backups by remember(chosen){mutableStateOf(true)}
     var allowLocal by remember(chosen){mutableStateOf(true)}
-    var loading by remember(name){mutableStateOf(true)}
-    var saved by remember(name){mutableStateOf<Credential?>(null)}
+    var loading by remember(chosen){mutableStateOf(true)}
     var key by remember(name){mutableStateOf("")}
     var during by remember(chosen){mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf(false)}
-    LaunchedEffect(name){saved=withContext(Dispatchers.IO){runCatching{Vault.list(c).find{it.kind==GROQ && it.name==name}}.getOrNull()};loading=false}
-    val valid=key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126}
+    LaunchedEffect(chosen){
+        try{
+            items=withContext(Dispatchers.IO){audioKeys(Vault.list(c),chosen==2)}
+            if(items.none{it.id==current})current=items.firstOrNull()?.id.orEmpty()
+            loading=false
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){error=true}
+    }
+    val valid=items.none{it.secret==key} && key.startsWith("gsk_") && key.length in 12..256 && key.all{it.code in 33..126}
     fun save(next:Boolean){
           val mode=chosen
           error=false
@@ -52,7 +61,10 @@ import kotlinx.coroutines.*
                 val item=saved?:Credential(newId(),name,GROQ,key).also{
                     withContext(Dispatchers.IO){Vault.save(c,it)}
                 }
-                if(next)slot++ else {
+                if(next){
+                    if(saved==null)items=items+item
+                    current="";key=""
+                }else {
                     change(AudioChoice(mode,item.id,live && during,allowLocal,backups));chosen=0
                 }
              }catch(_:Exception){error=true}finally{busy=false}
@@ -61,7 +73,10 @@ import kotlinx.coroutines.*
     AlertDialog(properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
       onDismissRequest={if(!busy)chosen=0},title={Text(labels[chosen])},
       text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-         Options(t("Key for this lecture","مفتاح المحاضرة"),listOf("1","2","3"),slot){if(!busy)slot=it}
+         if(!loading && items.isNotEmpty()){
+             CredentialPicker(items,current,!busy){current=it;key="";error=false}
+         }
+         if(!loading && saved==null)Text(t("New key #$nextNumber","مفتاح جديد رقم $nextNumber"))
          Setting(t("Try saved backup keys in this tier","جرّب مفاتيح احتياطية محفوظة بنفس الفئة"),backups){backups=it}
          if(backups)Text(t("Use keys from one account. Four rounds on temporary failures, respecting shared wait times. Paid uploads with uncertain delivery are not repeated.",
            "استخدم مفاتيح من حساب واحد. عند التعذّر يجرّب المفاتيح بالتتابع لأربع جولات مع احترام مهلة الحساب قبل الرجوع للمحلي إذا سمحت. إذا انقطع الاتصال أثناء رفع مدفوع لا نكرّر الطلب تلقائياً."))
@@ -77,10 +92,11 @@ import kotlinx.coroutines.*
             TextButton({runCatching{c.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://console.groq.com/keys")))}}){Text(t("Get a Groq key ↗","إنشاء مفتاح Groq ↗"))}
             OutlinedTextField(key,{key=it.trim()},singleLine=true,label={Text("Groq API key")},
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
+            if(key.isNotBlank() && items.any{it.secret==key})Text(t("Already saved","المفتاح محفوظ مسبقاً"))
             Text(t("Encrypted on this device","يُحفظ المفتاح مشفّراً على الجهاز"))
          }else Text(t("Saved key ✓","مفتاح محفوظ ✓"))
-         if(!loading && slot<2 && backups)TextButton(enabled=!busy && (saved!=null || valid),onClick={save(true)}){
-             Text(t("Save and add another key","احفظ وأضف مفتاحاً آخر"))
+         if(!loading)TextButton(enabled=!busy && (saved!=null || valid),onClick={save(true)}){
+             Text(if(saved==null)t("Save and add another key","احفظ وأضف مفتاحاً آخر") else t("+ Add key","+ إضافة مفتاح"))
          }
          if(error)Text(t("Could not save key","تعذّر حفظ المفتاح"))
       }},

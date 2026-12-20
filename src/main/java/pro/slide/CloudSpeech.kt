@@ -67,12 +67,28 @@ internal fun groqText(body:String):String{
     return text.content.trim()
 }
 
-internal fun audioSlots(paid:Boolean):List<String>{
+internal fun audioName(paid:Boolean,slot:Int):String{
+    require(slot>0)
     val tier=if(paid)"Paid" else "Free"
-    return listOf(tier,"$tier 2","$tier 3")
+    return if(slot==1)tier else "$tier $slot"
+}
+internal fun audioNumber(paid:Boolean,name:String):Int{
+    val tier=audioName(paid,1)
+    if(name==tier)return 1
+    val n=name.substringAfter("$tier ","").toIntOrNull()?:return 0
+    return if(n>1 && name==audioName(paid,n))n else 0
+}
+internal fun audioKeys(items:List<Credential>,paid:Boolean)=items
+    .filter{it.kind==GROQ && audioNumber(paid,it.name)>0}.sortedBy{audioNumber(paid,it.name)}
+internal fun audioOrder(items:List<Credential>,paid:Boolean,id:String?,backups:Boolean):List<Credential>{
+    val stored=audioKeys(items,paid)
+    val start=stored.indexOfFirst{it.id==id}
+    if(start<0)return emptyList()
+    if(!backups)return listOf(stored[start])
+    return (stored.drop(start)+stored.take(start)).distinctBy{it.secret}
 }
 internal class GroqRoute(val size:Int){
-    init{require(size in 1..3)}
+    init{require(size>0)}
     var index=0
         private set
     var switches=0
@@ -97,7 +113,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
     private val paid:Boolean,val during:Boolean,val allowLocal:Boolean){
     private val route=GroqRoute(keys.size)
     val switches get()=route.switches
-    val slot get()=audioSlots(paid).indexOf(keys[route.index].name)+1
+    val slot get()=audioNumber(paid,keys[route.index].name)
     var sent=0
     var fallback=""
     var local=0
@@ -111,13 +127,7 @@ internal class CloudSpeech private constructor(private val c:Context,private val
             val mode=i.getIntExtra("audioMode",0)
             if(mode !in 1..2)return null
             val id=i.getStringExtra("groqId")
-            val slots=audioSlots(mode==2)
-            val stored=runCatching{Vault.list(c).filter{it.kind==GROQ && it.name in slots}}.getOrNull()?:return null
-            val primary=stored.singleOrNull{it.id==id}
-            val keys=if(i.getBooleanExtra("audioBackups",false)){
-                val start=slots.indexOf(primary?.name).coerceAtLeast(0)
-                stored.sortedBy{(slots.indexOf(it.name)-start+slots.size)%slots.size}.distinctBy{it.secret}
-            }else listOfNotNull(primary)
+            val keys=runCatching{audioOrder(Vault.list(c),mode==2,id,i.getBooleanExtra("audioBackups",false))}.getOrNull()?:return null
             if(keys.isEmpty())return null
             return CloudSpeech(c,keys,mode==2,i.getBooleanExtra("during",false),i.getBooleanExtra("allowLocal",false))
         }
