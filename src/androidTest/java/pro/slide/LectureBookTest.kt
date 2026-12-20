@@ -44,7 +44,8 @@ class LectureBookTest {
                 assertTrue(status.contains("HTML"))
                 assertEquals("text/html",c.contentResolver.getType(uri))
                 val saved=c.contentResolver.openInputStream(uri)!!.bufferedReader().use{it.readText()}
-                assertTrue(saved.contains("شرح محفوظ"))
+                assertTrue(saved.substringBefore("</nav>").contains("شرح محفوظ"))
+                assertEquals("شرح محفوظ",c.withLectureDrafts(p,slides,slides).single().currentDraft())
                 assertTrue(saved.contains("data:image/jpeg;base64,"))
             }finally{c.contentResolver.delete(uri,null,null)}
             assertArrayEquals(original,img.readBytes())

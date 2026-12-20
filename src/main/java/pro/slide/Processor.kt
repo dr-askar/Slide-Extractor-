@@ -281,11 +281,12 @@ class Processor:Service(){
               val format=Format.valueOf(requireNotNull(i.getStringExtra("format")))
               val dest=requireNotNull(i.data)
               val all=db.forExport(id)
-              val list=if(format==Format.TXT)all.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
-                 else all.filterNot{it.hidden}.map{it.withRepeats(all,true)}
+              val visible=if(format==Format.HTML || format==Format.TXT)emptyList() else all.filterNot{it.hidden}.map{it.withRepeats(all,true)}
+              val list=if(format==Format.HTML)all else if(format==Format.TXT)all.filter{!it.hidden || it.repeatOf>0}.sortedBy{it.time}
+                 else if(format==Format.DRAFTS)withLectureDrafts(p,all,visible) else visible
               var last=-2000L
               try{
-                 stage("export"){ export(this@Processor,p,list,format,dest){page->
+                 stage("export"){ export(this@Processor,p,list,format,dest,i.getStringExtra("lang")=="ar"){page->
                     if(pause)throw CancellationException("Export cancelled")
                     val now=SystemClock.elapsedRealtime()
                     if(now-last>750 || page==list.size){

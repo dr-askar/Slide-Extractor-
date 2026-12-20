@@ -75,9 +75,9 @@ internal fun removeKey(c:Context,k:Credential):Boolean{
     return revoked
 }
 internal fun catalog(c:Context,id:String)=modelList(call("$resource/models",token=currentKey(c,id).secret))
-internal fun planAnswer(key:Credential,model:String,language:String,text:String,multiple:Boolean=false):String{
+internal fun planAnswer(key:Credential,model:String,language:String,text:String,multiple:Boolean=false,heading:Boolean=false):String{
     require(key.plan && authorizedScope(key.scope))
-    return call("$resource/responses",planBody(model,language,text,multiple),key.secret,stream=true)
+    return call("$resource/responses",planBody(model,language,text,multiple,heading),key.secret,stream=true)
 }
 private suspend fun callback(server:ServerSocket,state:String):Uri{
     val end=SystemClock.elapsedRealtime()+180000

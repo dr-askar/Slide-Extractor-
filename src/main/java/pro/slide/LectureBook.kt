@@ -57,7 +57,7 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
         progress("ChatGPT · "+if(again)"↻ $calls" else "$calls / ${groups.size}")
         Metrics.smartRequest(true)
         val start=android.os.SystemClock.elapsedRealtime()
-        return try{planAnswer(key,model,lang,groupPrompt(g),true)}
+        return try{planAnswer(key,model,lang,groupPrompt(g),true,heading=true)}
             finally{Metrics.requestTime(android.os.SystemClock.elapsedRealtime()-start)}
     }
     try{
@@ -99,6 +99,15 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
             if(model.isNotEmpty() && waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
             if(error.isNotBlank())out.html(escapeHtml(error)+"<br>")
             out.html("</header>")
+            if(deck.isNotEmpty()){
+                out.html("<nav id='contents' style='background:white;padding:16px;margin:12px 0;border-radius:12px'><details open><summary><b>"+pick("Contents","فهرس المحاضرة")+"</b></summary>")
+                deck.forEachIndexed{idx,slide->
+                    val note=bySlide[slide.id].orEmpty().firstNotNullOfOrNull{available[it.key]}?:slide.currentDraft()
+                    val label=contentsTitle(slide,note,ar,idx+1)
+                    out.html("<a style='display:block;padding:6px;border-bottom:1px solid #dfeaea;text-decoration:none' href='#s$idx'><bdi>${idx+1} · ${stamp(slide.time)}</bdi>　<bdi>"+escapeHtml(label)+"</bdi></a>")
+                }
+                out.html("</details></nav>")
+            }
             (deck+breaks).forEachIndexed{i,s->
                 if(i==deck.size)out.html("<header id='intervals'>"+pick("Meeting intervals · kept locally","فترات الاجتماع · محفوظة محلياً")+"</header>")
                 checkStop()
@@ -159,6 +168,10 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
         checkStop()
         requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{out->tmp.inputStream().use{it.copyTo(out)}}
     }finally{tmp.delete()}
+    if(model.isNotBlank() && available.isNotEmpty()){
+        getSharedPreferences("lectureOutput",Context.MODE_PRIVATE).edit()
+            .putString("model_"+p.id,model).putString("lang_"+p.id,if(ar)"ar" else "en").apply()
+    }
     if(job.getBooleanExtra("applyReview",false) && rows!=all)Library.of(this).applyReview(p.id,all,rows)
     return if(model.isEmpty())"✓ HTML" else if(error.isNotEmpty())"$error · $waiting" else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
 }
@@ -190,4 +203,24 @@ internal fun Context.videoHtml(p:Project,slides:List<Slide>,input:Intent,progres
         runCatching{contentResolver.delete(dest,null,null)}
         throw e
     }
+}
+
+internal fun Context.withLectureDrafts(p:Project,all:List<Slide>,fallback:List<Slide>):List<Slide>{
+    val prefs=getSharedPreferences("lectureOutput",Context.MODE_PRIVATE)
+    val model=prefs.getString("model_"+p.id,null)?:return fallback
+    val code=prefs.getString("lang_"+p.id,"en")?:"en"
+    val cards=lectureSlides(p,all)
+    val plan=LecturePlan(this,p,cards,model,if(code=="ar")"Arabic" else "English")
+    val parts=plan.items.groupBy{it.raw.id}
+    var matched=false
+    val result=cards.map{s->
+        val group=parts[s.id].orEmpty()
+        val notes=group.mapNotNull{plan.cached(it)}
+        if(s.approved || notes.isEmpty())s else{
+            matched=true
+            val prefix=if(notes.size==group.size)"" else if(code=="ar")"شرح جزئي\n" else "Partial notes\n"
+            s.copy(draft=prefix+notes.joinToString("\n\n"),sourceKey=s.sourceId(),draftLanguage=code,approved=false)
+        }
+    }
+    return if(matched)result else fallback
 }

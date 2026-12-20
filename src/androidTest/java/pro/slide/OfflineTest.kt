@@ -74,10 +74,18 @@ class OfflineTest {
    for(fmt in Format.entries){
       val file=File(root,fmt.name+"."+fmt.ext)
       export(c,p,slides,fmt,Uri.fromFile(file)){}
+      if(fmt==Format.HTML){
+         val html=file.readText()
+         assertTrue(html.contains("id='contents'"))
+         assertTrue(html.contains("href='#s0'"))
+         assertTrue(html.contains("id=\"s0\""))
+         continue
+      }
       if(fmt==Format.TXT){assertTrue(file.readText().contains(p.title)); continue}
       assertTrue(file.length()>500)
       if(fmt.ext=="pdf")PDDocument.load(file).use{
-         assertEquals(if(fmt.cols==1)3 else 1,it.numberOfPages)
+         assertEquals(if(fmt.cols==1)4 else 2,it.numberOfPages)
+         assertEquals(3,it.getPage(0).annotations.size)
          assertTrue(PDFTextStripper().getText(it).contains("18"))
       }else ZipFile(file).use{assertNotNull(it.getEntry(if(fmt==Format.MD)"Lecture.md" else "collection.anki2"))}
    }

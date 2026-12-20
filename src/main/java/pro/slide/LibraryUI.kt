@@ -188,6 +188,7 @@ private enum class Symbol { LIVE,LINK,PHOTO,AUDIO,PLAY,TOOLS,BOOK }
       Button({open=true}){Text(t("Export  ▾","تصدير  ▾"))}
       DropdownMenu(open,{open=false}){
          formats.forEach{f->DropdownMenuItem(text={Text(when(f){
+            Format.HTML->t("HTML · interactive index","HTML مع فهرس تفاعلي")
             Format.DRAFTS->t("PDF with AI drafts","PDF مع المسودات")
             Format.STUDY->t("PDF with reviewed notes or excerpts","PDF مع الملاحظات المعتمدة أو مقتطفات")
             Format.PDF->t("Slides only · PDF","الشرائح فقط · PDF")

@@ -16,12 +16,21 @@ import java.util.zip.*
 import kotlin.math.*
 
 enum class Format(val label:String,val ext:String,val cols:Int=1,val rows:Int=1){
- TXT("TXT","txt"),PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"), DRAFTS("PDF + AI drafts","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
+ HTML("HTML","html"),TXT("TXT","txt"),PDF("PDF","pdf"), STUDY("PDF + Notes","pdf"), DRAFTS("PDF + AI drafts","pdf"),FOUR("2 × 2","pdf",2,2),SIX("3 × 2","pdf",3,2),
  INK("Ink saver","pdf"), CLEAN("Whiteboard","pdf"), MD("Markdown","zip"),ANKI("Anki","apkg")
 }
 
-fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(Int)->Unit){
+fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,arabic:Boolean=false,progress:(Int)->Unit){
  require(list.isNotEmpty())
+ if(format==Format.HTML){
+    val prefs=c.getSharedPreferences("lectureOutput",Context.MODE_PRIVATE)
+    val job=android.content.Intent().putExtra("fromVideo",true)
+        .putExtra("lang",prefs.getString("lang_"+p.id,if(arabic)"ar" else "en"))
+        .putExtra("model",prefs.getString("model_"+p.id,"")).putExtra("cap",0)
+    var page=0
+    c.lectureBook(p,list,job,to){progress((++page).coerceAtMost(list.size))}
+    return
+ }
  val tmp=File.createTempFile("slides-",".export",c.cacheDir)
  try {
    tmp.outputStream().buffered().use{out->
@@ -60,7 +69,7 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
         Format.ANKI -> deck(c,p,list,out,progress)
         else -> {
            val grouped=if(p.lightZoom && format==Format.STUDY)zoomStudyGroups(list) else list
-           pdf(c,grouped,format,out,{done->progress((done.toLong()*list.size/grouped.size).toInt())},p.captions)
+           pdf(c,grouped,format,out,{done->progress((done.toLong()*list.size/grouped.size).toInt())},p.captions,p.title,arabic)
         }
      }
    }
@@ -78,13 +87,16 @@ fun ZipOutputStream.image(name:String,s:Slide){
  closeEntry()
 }
 
-private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(Int)->Unit,cc:Boolean){
+private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(Int)->Unit,cc:Boolean,title:String,ar:Boolean){
  PDFBoxResourceLoader.init(c.applicationContext)
  PDDocument(MemoryUsageSetting.setupMixed(8L*1024*1024).setTempDir(c.cacheDir)).use{doc->
     val font=c.assets.open("DejaVuSans.ttf").use{PDType0Font.load(doc,it,true)}
     val support=mutableMapOf<Char,Boolean>()
+    val indexPages=List((list.size+21)/22){PDPage(PDRectangle.A4).also{doc.addPage(it)}}
+    val starts=mutableListOf<Int>()
     var index=0
     for(group in list.chunked(f.cols*f.rows)){
+       repeat(group.size){starts.add(doc.numberOfPages)}
        val single=f.cols==1
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
        val panel=if(f==Format.STUDY || f==Format.DRAFTS)
@@ -150,6 +162,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
        }
        } while(panel?.more==true)
     }
+    drawContents(doc,indexPages,list,starts,title,ar,f)
     doc.save(out)
  }
 }
@@ -185,3 +198,68 @@ private fun printCopy(src:Bitmap,f:Format):Bitmap {
 }
 
 internal fun zoomStudyGroups(items:List<Slide>)=reviewCards(reviewRows(items,true))
+
+
+internal fun contentsTitle(s:Slide,note:String,ar:Boolean,index:Int):String{
+    val title=sequenceOf(note,s.readableText(),s.transcript).flatMap{it.lineSequence()}
+        .map{it.replace(Regex("""[\p{Cc}\p{Cf}\s]+""")," ").trim().trimStart('#','*',' ','-')}
+        .firstOrNull{line->line.count{it.isLetter()}>=3 && !line.contains("://") && !line.contains("zoom.us",true)}
+        ?:return if(ar)"الشريحة $index" else "Slide $index"
+    return if(title.length<=78)title else title.take(75).trimEnd().trimEnd{it.isHighSurrogate()}+"…"
+}
+
+private fun drawContents(doc:PDDocument,pages:List<PDPage>,slides:List<Slide>,starts:List<Int>,title:String,ar:Boolean,f:Format){
+    val w=PDRectangle.A4.width
+    val h=PDRectangle.A4.height
+    val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+    val ink=Color.rgb(21,51,65)
+    val green=Color.rgb(0,104,91)
+    for((n,page) in pages.withIndex()){
+        val bitmap=Bitmap.createBitmap((w*2).toInt(),(h*2).toInt(),Bitmap.Config.ARGB_8888)
+        try{
+            val canvas=Canvas(bitmap)
+            canvas.scale(2f,2f)
+            canvas.drawColor(Color.WHITE)
+            fun label(s:String,x:Float,y:Float,sz:Float,width:Float,right:Boolean=false,bold:Boolean=false,color:Int=ink){
+                paint.color=color;paint.textSize=sz;paint.isFakeBoldText=bold
+                paint.textAlign=if(right)Paint.Align.RIGHT else Paint.Align.LEFT
+                var text=s.replace('\n',' ').take(180)
+                if(paint.measureText(text)>width){
+                    val k=paint.breakText(text,true,width-paint.measureText("…"),null)
+                    text=text.take(k).trimEnd{it.isHighSurrogate()}+"…"
+                }
+                canvas.drawText(text,x,y,paint)
+            }
+            val edge=if(ar)w-32 else 32f
+            label(if(ar)"فهرس المحاضرة" else "Lecture contents",edge,49f,21f,w-150,ar,true,green)
+            label("${n+1} / ${pages.size}",if(ar)32f else w-32,49f,11f,85f,!ar)
+            label(title,edge,75f,12f,w-64,ar)
+            label(if(ar)"الصفحة" else "Page",w-32,102f,10f,55f,true,true,green)
+            label(if(ar)"الشريحة  ·  الوقت" else "Slide  ·  Time",32f,102f,10f,106f,false,true,green)
+            for(i in n*22 until min(slides.size,(n+1)*22)){
+                val y=111f+31f*(i%22)
+                val s=slides[i]
+                if(i%2==0){
+                    paint.color=Color.rgb(239,247,246)
+                    canvas.drawRect(25f,y,w-25f,y+31f,paint)
+                }
+                val note=if(f==Format.DRAFTS)s.currentDraft() else if(f==Format.STUDY)s.approvedNote() else ""
+                val line=contentsTitle(s,note,ar,i+1)
+                val rtl=android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(line,0,line.length)
+                label((i+1).toString(),32f,y+20f,10f,26f,false,true,green)
+                label(stamp(s.time),62f,y+20f,10f,67f)
+                label(line,if(rtl)w-85 else 133f,y+20f,11f,w-218,rtl)
+                label((starts[i]+1).toString(),w-32,y+20f,11f,40f,true,true,green)
+                val target=com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination()
+                target.setPage(doc.getPage(starts[i]))
+                val link=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink()
+                link.setRectangle(PDRectangle(25f,h-y-31f,w-50f,31f))
+                link.setDestination(target)
+                val border=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary()
+                border.setWidth(0f);link.setBorderStyle(border)
+                page.annotations.add(link)
+            }
+            PDPageContentStream(doc,page).use{it.drawImage(JPEGFactory.createFromImage(doc,bitmap,.93f),0f,0f,w,h)}
+        }finally{bitmap.recycle()}
+    }
+}

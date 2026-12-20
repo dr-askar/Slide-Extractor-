@@ -273,7 +273,7 @@ private fun Home(language:()->Unit){
    val to=result.data?.data
    if(result.resultCode==Activity.RESULT_OK && to!=null){
      val intent=Intent(c,Processor::class.java).setAction("export")
-        .putExtra("id",p.id).putExtra("format",format.name).setData(to)
+        .putExtra("id",p.id).putExtra("lang",if(interfaceArabic)"ar" else "en").putExtra("format",format.name).setData(to)
         .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
      try{c.startForegroundService(intent)}catch(e:Exception){c.message(e.message?:"Export failed")}
    }
@@ -282,7 +282,7 @@ private fun Home(language:()->Unit){
             format=f
             saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
                addCategory(Intent.CATEGORY_OPENABLE)
-               type=when(f.ext){"pdf"->"application/pdf";"zip"->"application/zip";"txt"->"text/plain";else->"application/octet-stream"}
+               type=when(f.ext){"html"->"text/html";"pdf"->"application/pdf";"zip"->"application/zip";"txt"->"text/plain";else->"application/octet-stream"}
                putExtra(Intent.EXTRA_LOCAL_ONLY,true)
                putExtra(Intent.EXTRA_TITLE,p.title+"-"+f.name+"."+f.ext)
             })
@@ -450,7 +450,8 @@ private fun Home(language:()->Unit){
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
            ExportMenu(Format.entries.filter{
               when{
-                 it==Format.DRAFTS->usable>0
+                 it==Format.HTML->true
+                 it==Format.DRAFTS->usable>0 || c.getSharedPreferences("lectureOutput",Context.MODE_PRIVATE).contains("model_"+p.id)
                  it==Format.TXT->slides.any{v->v.transcript.isNotBlank()}
                  p.audioOnly->it==Format.MD || it==Format.STUDY
                  else->true
