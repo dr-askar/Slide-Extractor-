@@ -458,8 +458,12 @@ class Processor:Service(){
          val auto=p.auto && manual==full
          val bottom=ccBoundary?.read(a)?:H
          val scene=if(ccBoundary!=null)a.clone().apply{fill(0,bottom*W,N)} else a
-         val centre=if(auto && webinar)floating.detect(scene,aspect) else null
-         val wide=if(centre!=null){
+         val shared=if(ccBoundary!=null && auto && webinar)zoomShare(a,aspect) else null
+         val centre=if(shared==null && auto && webinar)floating.detect(scene,aspect) else null
+         val wide=if(shared!=null){
+             val x=(shared.left-4)/W.toFloat()
+             listOf(x,0f,1f-x,0f,1f-x,1f,x,1f)
+         }else if(centre!=null){
              val x=(centre.left-2)/W.toFloat()
              listOf(x,0f,1f-x,0f,1f-x,1f,x,1f)
          }else if(auto)deck?.read(scene,aspect) else null
@@ -470,7 +474,7 @@ class Processor:Service(){
          val area=if(panel==full)motion else motion.copy(
              left=(panel[0]*W).toInt()+3, right=(panel[2]*W).toInt()-3,
              top=(panel[1]*H).toInt()+2, bottom=(panel[5]*H).toInt()-2)
-         val baseArea=centre?:area
+         val baseArea=shared?:centre?:area
          val r=if(ccBoundary!=null)captionRegion(baseArea).let{
              if(it.top<bottom-4)it.copy(bottom=minOf(it.bottom,bottom)) else it
          }else baseArea
