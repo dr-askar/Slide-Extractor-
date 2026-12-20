@@ -47,9 +47,12 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
             check(BuildConfig.ASSISTED && keyId.isNotBlank() && model.isNotBlank())
             val key=currentKey(this,keyId)
             checkStop()
-            val reply=planAnswer(key,model,lang,groupPrompt(g),true)
+            Metrics.smartRequest(true)
+            val start=android.os.SystemClock.elapsedRealtime()
+            val reply=try{planAnswer(key,model,lang,groupPrompt(g),true)}finally{Metrics.requestTime(android.os.SystemClock.elapsedRealtime()-start)}
             val notes=groupAnswers(g,reply)?:error("Invalid response")
-            g.zip(notes).forEach{(item,note)->plan.store(item,note)}
+            Metrics.groupResult(notes.size)
+            g.zip(notes).forEach{(item,note)->plan.store(item,note);Metrics.savedDraft()}
         }catch(e:CancellationException){throw e}
         catch(e:Exception){error=aiFailure(e);break}
     }
@@ -85,6 +88,7 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 val notes=bySlide[s.id].orEmpty().mapNotNull{plan.files.getValue(it.key).takeIf{f->f.length()>0}?.readText()}
                 val saved=s.currentDraft()
                 val body=if(saved.isNotEmpty())saved else notes.joinToString("\n\n")
+                if(notes.isNotEmpty() && notes.size<bySlide[s.id].orEmpty().size)out.html("<small>"+pick("Partial explanation · full saved source below","شرح جزئي · النص المحفوظ كاملاً بالأسفل")+"</small><br>")
                 if(body.isNotEmpty()){
                     if(!s.approved)out.html("<small>"+pick("AI draft · check against source","مسودة آلية · راجع الأصل")+"</small>")
                     val flags=review(s,body,if(ar)"ar" else "en")

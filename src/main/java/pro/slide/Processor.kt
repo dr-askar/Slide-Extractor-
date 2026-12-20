@@ -263,9 +263,12 @@ class Processor:Service(){
               if(i.getBooleanExtra("lectureBook",false)){
                  try{
                     var last=0L
-                    val result=lectureBook(p,db.forExport(id),i,requireNotNull(i.data)){label->
+                    val result=Metrics.stage(this@Processor,id,"lecture-book",{pause}){
+                        Metrics.smartSettings(true,i.getStringExtra("lang")?:"source",p.duration)
+                        lectureBook(p,db.forExport(id),i,requireNotNull(i.data)){label->
                         val now=SystemClock.elapsedRealtime()
                         if(now-last>650){exportLabel.value=label;nm.notify(23,notification(label));last=now}
+                        }
                     }
                     withContext(Dispatchers.Main){message(result)}
                  }catch(e:CancellationException){
