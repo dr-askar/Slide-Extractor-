@@ -7,9 +7,20 @@ import org.json.JSONArray
 
 // Notes use Android shaping for RTL, plus a separate searchable PDF text layer.
 // Continue at the exact line boundary on a new page instead of clipping the tail.
-internal class StudyPanel(s:Slide,drafts:Boolean,number:Int,total:Int) {
+internal class StudyPanel(s:Slide,drafts:Boolean,number:Int,total:Int,cc:Boolean=false) {
     private val info=s.studyNote(drafts)
-    private var body=listOf(info.body,s.note).filter{it.isNotBlank()}.joinToString("\n\n")
+    private val raw=s.transcript.trim()
+    private val fullText=raw.isNotEmpty() && !drafts
+    private val heading=when {
+        !fullText -> info.title
+        cc && info.arabic -> "ترجمة الشاشة المحفوظة · قد تنقص كلمات"
+        cc -> "Saved on-screen captions · gaps possible"
+        info.arabic -> "التفريغ المحفوظ"
+        else -> "Saved transcript"
+    }
+    private val reviewed=if(fullText)s.approvedNote() else ""
+    private var body=listOf(if(fullText)raw else info.body,
+        if(reviewed.isBlank() || reviewed==raw)"" else (if(info.arabic)"ملاحظة مراجعة\n" else "Reviewed note\n")+reviewed,s.note).filter{it.isNotBlank()}.joinToString("\n\n")
     private val meta=(if(s.discussion) (if(info.arabic)"نقاش المحاضرة  ·  " else "Discussion  ·  ") else "")+"$number / $total     ·     "+stamp(s.time)
     private var part=0
     val below=body.length<=310 && body.count{it=='\n'}<=4 && info.warning.isEmpty()
@@ -32,7 +43,7 @@ internal class StudyPanel(s:Slide,drafts:Boolean,number:Int,total:Int) {
             val usable=bmp.width-2*pad
             val boxes=JSONArray()
             val label=if(part==1)meta else "$meta    ·    +$part"
-            val header=listOf(label,info.title,info.warning).filter{it.isNotEmpty()}.joinToString("\n")
+            val header=listOf(label,heading,info.warning).filter{it.isNotEmpty()}.joinToString("\n")
             val full=SpannableString("$header\n$body")
             val begin=header.length+1
             fun style(span:Any,a:Int,b:Int)=full.setSpan(span,a,b,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

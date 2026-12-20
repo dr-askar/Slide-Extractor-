@@ -58,7 +58,10 @@ fun export(c:Context,p:Project,list:List<Slide>,format:Format,to:Uri,progress:(I
           zip.entry("Lecture.md",md.toString())
         }
         Format.ANKI -> deck(c,p,list,out,progress)
-        else -> pdf(c,list,format,out,progress)
+        else -> {
+           val grouped=if(p.lightZoom && format==Format.STUDY)zoomStudyGroups(list) else list
+           pdf(c,grouped,format,out,{done->progress((done.toLong()*list.size/grouped.size).toInt())},p.captions)
+        }
      }
    }
    requireNotNull(c.contentResolver.openOutputStream(to,"wt")).use{dest->tmp.inputStream().use{it.copyTo(dest)}}
@@ -75,7 +78,7 @@ fun ZipOutputStream.image(name:String,s:Slide){
  closeEntry()
 }
 
-private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(Int)->Unit){
+private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(Int)->Unit,cc:Boolean){
  PDFBoxResourceLoader.init(c.applicationContext)
  PDDocument(MemoryUsageSetting.setupMixed(8L*1024*1024).setTempDir(c.cacheDir)).use{doc->
     val font=c.assets.open("DejaVuSans.ttf").use{PDType0Font.load(doc,it,true)}
@@ -85,7 +88,7 @@ private fun pdf(c:Context,list:List<Slide>,f:Format,out:OutputStream,progress:(I
        val single=f.cols==1
        val size=if(single || f.cols==3)PDRectangle(842f,595f) else PDRectangle.A4
        val panel=if(f==Format.STUDY || f==Format.DRAFTS)
-           StudyPanel(group.first(),f==Format.DRAFTS,index+1,list.size) else null
+           StudyPanel(group.first(),f==Format.DRAFTS,index+1,list.size,cc) else null
        var saved:com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject?=null
        do {
        val page=PDPage(size); doc.addPage(page)
@@ -179,4 +182,42 @@ private fun printCopy(src:Bitmap,f:Format):Bitmap {
  }
  src.recycle()
  return dest
+}
+
+// Group only neighboring, unedited Zoom captures for the study copy.
+// Keep the database, raw text, order and original timestamps intact.
+internal fun zoomStudyGroups(items:List<Slide>):List<Slide>{
+    val result=ArrayList<Slide>()
+    var anchor:IntArray?=null
+    var buffer=StringBuilder()
+    var first:Slide?=null
+    fun finish(){
+        first?.let{result+=it.copy(transcript=buffer.toString())}
+        buffer=StringBuilder()
+        first=null
+        anchor=null
+    }
+    for(s in items){
+        if(s.note.isNotBlank() || s.draft.isNotBlank() || s.approved || s.hidden || s.discussion){
+            finish();result+=s;continue
+        }
+        val bitmap=BitmapFactory.decodeFile(s.path,BitmapFactory.Options().apply{inSampleSize=4})
+        if(bitmap==null){finish();result+=s;continue}
+        val aspect=bitmap.width.toFloat()/bitmap.height
+        val a=try{signature(bitmap)}finally{bitmap.recycle()}
+        val region=zoomShare(a,aspect)
+        if(region==null || !region.zoomTile){finish();result+=s;continue}
+        val old=anchor
+        if(old!=null){
+            val limit=minOf(zoomBand(old),zoomBand(a),ccTop(old),ccTop(a))
+            if(compare(old,a,region.copy(bottom=limit)).changed || s.time<first!!.time)finish()
+        }
+        if(first==null){first=s;anchor=a}
+        if(s.transcript.isNotBlank()){
+            if(buffer.isNotEmpty())buffer.append("\n\n")
+            buffer.append("[").append(stamp(s.time)).append("] ").append(s.transcript)
+        }
+    }
+    finish()
+    return result
 }

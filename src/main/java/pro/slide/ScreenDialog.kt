@@ -104,7 +104,7 @@ private fun audioSources(c:Context):List<SourceApp>{
        title={Text(t("Zoom Lite","زوم خفيف"))},
        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
           Text(t("Enable Show captions (CC) in Zoom. Keep captions in the bottom quarter, then share only the Zoom window.","فعّل إظهار الترجمة (CC) في زوم، وخلّيها بالربع السفلي من الشاشة. اختر نافذة زوم فقط عند المشاركة."))
-          Text(t("Saves slide images and text on this device. No audio or video recording. Without readable captions only slides are saved.","يحفظ صور الشرائح والنص على الجهاز دون تسجيل صوت أو فيديو. إذا لم تظهر ترجمة مقروءة تُحفظ الشرائح فقط."))
+          Text(t("Saves slide images and text on this device. No audio or video recording. Missed words cannot be recovered. Use PDF + Notes to read saved captions with slides.","يحفظ صور الشرائح والنص على الجهاز دون تسجيل صوت أو فيديو. لا يمكن استعادة الكلام الذي فات الترجمة. اختر PDF + Notes لقراءة النص المحفوظ مع كل شريحة."))
           Text(t("Use with permission. Stop from the notification. Full screen sharing may capture other apps.","استخدمه بإذن. أوقف المشاركة من الإشعار. مشاركة الشاشة كاملة قد تلتقط تطبيقات أخرى."),style=MaterialTheme.typography.bodySmall)
        }},
        confirmButton={Button({askForWindow()},enabled=!busy){Text(t("Start sharing","ابدأ المشاركة"))}},

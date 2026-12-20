@@ -68,8 +68,10 @@ internal class LiveCc(private val c:Context,private val p:Project):AutoCloseable
                                     if(green<100)dark[y]++ else if(green>185)light[y]++
                                 }
                             }
-                            val lines=ccBand(dark,light,w)?:continue
-                            val area=Bitmap.createBitmap(band,0,lines.first,w,lines.last-lines.first+1)
+                            val panel=zoomWords(dark,light,w)
+                            val lines=panel?:ccBand(dark,light,w)?:continue
+                            val left=if(panel!=null)w/9 else 0
+                            val area=Bitmap.createBitmap(band,left,lines.first,w-left,lines.last-lines.first+1)
                             val text=try{reader.caption(area)}finally{if(area!==band)area.recycle()}
                             if(text.isBlank())continue
                             val added=newCaption(previous,text)
@@ -115,6 +117,21 @@ internal fun finishCc(c:Context,p:Project,db:Store){
         return
     }
     db.replaceCaptions(p.id,alignCaptions(items,p.duration,cues,db.buildTimes(p.id)))
-    db.save(p.copy(state="Zoom · CC ✓"))
+    db.save(p.copy(state="Zoom · CC · "+cues.size+" · "+if(p.language.startsWith("ara"))"قد توجد فجوات" else "Gaps possible"))
     file.delete()
+}
+
+// On wide Zoom screens a dark translucent caption panel starts below
+// the slide. Avoid OCR of the left toolbar, speaker label and task bar.
+// Fall back to the generic reader if the expected geometry is missing.
+internal fun zoomWords(dark:IntArray,light:IntArray,w:Int):IntRange? {
+    val h=dark.size
+    if(h<72 || h!=light.size || w.toFloat()/h !in 4.9f..6.1f)return null
+    val start=(h/6..h*2/5).firstOrNull{y->
+        dark[y]>w*.88 && dark[y+1]>w*.88 && dark[y-h/16]<w*.73 &&
+            (y..y+h/4).count{dark[it]>w*.74}>h/5
+    }?:return null
+    val ink=(start..h*3/4).filter{light[it]>=maxOf(3,w/220)}
+    if(ink.size<5 || ink.first()<start+h/17 || ink.last()-ink.first()<h/28)return null
+    return maxOf(start,ink.first()-h/40)..minOf(h-1,ink.last()+h/40)
 }
