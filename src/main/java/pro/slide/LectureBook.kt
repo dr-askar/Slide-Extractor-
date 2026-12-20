@@ -16,10 +16,13 @@ private fun digestBook(s:String)=MessageDigest.getInstance("SHA-256").digest(s.t
 internal fun bookId(slides:List<Slide>)=digestBook(slides.joinToString("|"){it.id.toString()+":"+it.sourceId()+":"+digestBook(it.currentDraft())})
 internal class LecturePlan(c:Context,p:Project,val slides:List<Slide>,model:String,lang:String){
     val fingerprint=bookId(slides)
-    val items=lectureInputs(if(model.isEmpty())slides else slides.map{if(it.approved)it else it.copy(draft="",sourceKey="")})
+    val items=lectureInputs(if(model.isEmpty())slides else slides.map{if(it.approved)it else it.copy(draft="",sourceKey="")},p.screen && p.captions)
     private val dir=File(c.folder(p.id),"lecture-cache")
     val files=items.associate{it.key to File(dir,digestBook("v1|$model|$lang|"+it.raw.sourceId()+"|"+it.input)+".txt")}
-    val missing=lectureBatches(items.filterNot{files.getValue(it.key).length()>0})
+    // Spend the first requests across the lecture instead of exhausting
+    // them on a single long discussion. Rendering retains source order.
+    private val pending=items.filterNot{files.getValue(it.key).length()>0}
+    val missing=lectureBatches(if(!p.captions)pending else spreadLecture(pending))
     fun store(item:NoteInput,text:String){
         dir.mkdirs()
         val tmp=File.createTempFile("part",".tmp",dir)
@@ -62,22 +65,28 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
     val tmp=File.createTempFile("book",".html",cacheDir)
     val bySlide=plan.items.groupBy{it.raw.id}
     val waiting=plan.files.values.count{it.length()==0L}
-    val gaps=plan.slides.count{it.transcript.isBlank()}
+    val deck=plan.slides.filterNot{it.meetingInterval()}
+    val breaks=plan.slides.filter{it.meetingInterval()}
+    val gaps=deck.count{it.transcript.isBlank()}
     val title=escapeHtml(p.title)
     try{
         tmp.outputStream().buffered().use{out->
             out.html("""<!doctype html><html dir="${pick("ltr","rtl")}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>$title</title>
             <style>body{background:#edf4f4;color:#163547;font:18px/1.75 sans-serif;margin:auto;max-width:900px}article,header{background:white;margin:12px 0;padding:16px;border-radius:12px}h1,h2,summary,a{font-size:1.04em;color:#006658}p{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}img{width:100%;height:auto}small{color:#8e5017}details{padding:10px;background:#eff7f7;margin-top:8px}article:target{outline:2px solid teal}</style>
-            <header id="top"><h1>$title</h1>${plan.slides.size} ${pick("slides","شريحة")} · $gaps ${pick("without transcript","بلا تفريغ")}<br>""")
+            <header id="top"><h1>$title</h1>${deck.size} ${pick("slides","شريحة")} · $gaps ${pick("without transcript","بلا تفريغ")}<br>""")
+            if(breaks.isNotEmpty())out.html("<a href='#intervals'>"+pick("Meeting intervals and captions","فترات الاجتماع والنصوص المحفوظة")+" ("+breaks.size+")</a><br>")
             if(p.captions)out.html(pick("On-screen captions may have gaps.","ترجمة الشاشة قد تفوّت بعض الكلام.")+"<br>")
             if(waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
             if(error.isNotBlank())out.html(escapeHtml(error)+"<br>")
             out.html("</header>")
-            plan.slides.forEachIndexed{i,s->
+            (deck+breaks).forEachIndexed{i,s->
+                if(i==deck.size)out.html("<header id='intervals'>"+pick("Meeting intervals · kept locally","فترات الاجتماع · محفوظة محلياً")+"</header>")
                 checkStop()
                 progress("HTML · ${i+1} / ${plan.slides.size}")
-                out.html("""<article id="s$i"><h2>${i+1} / ${plan.slides.size} · <bdi>${stamp(s.time)}</bdi></h2>""")
-                if(!p.audioOnly && !s.discussion && File(s.path).isFile){
+                val side=s.meetingInterval()
+                val label=if(side)pick("Interval","فاصل")+" "+(i-deck.size+1) else "${i+1} / ${deck.size}"
+                out.html("""<article id="s$i"><h2>$label · <bdi>${stamp(s.time)}</bdi></h2>""")
+                if(!side && !p.audioOnly && !s.discussion && File(s.path).isFile){
                     val image=rendered(s)
                     try{
                         out.html("""<img loading="lazy" alt="" src="data:image/jpeg;base64,""")
@@ -87,7 +96,7 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 }
                 fun para(text:String){if(text.isNotBlank())out.html("<p dir=auto>"+escapeHtml(text)+"</p>")}
                 val notes=bySlide[s.id].orEmpty().mapNotNull{plan.files.getValue(it.key).takeIf{f->f.length()>0}?.readText()}
-                val saved=if(notes.isNotEmpty() && !s.approved)"" else s.currentDraft()
+                val saved=if((side || notes.isNotEmpty()) && !s.approved)"" else s.currentDraft()
                 val body=if(saved.isNotEmpty())saved else notes.joinToString("\n\n")
                 if(notes.isNotEmpty() && notes.size<bySlide[s.id].orEmpty().size)out.html("<small>"+pick("Partial explanation · full saved source below","شرح جزئي · النص المحفوظ كاملاً بالأسفل")+"</small><br>")
                 if(body.isNotEmpty()){
@@ -97,9 +106,14 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                         out.html("<br><small>"+pick("Check numbers, wording and language","راجع الأرقام والمعنى واللغة")+"</small>")
                     para(body)
                 }
+                val readingCopy=p.captions && !side && s.transcript.isNotBlank()
+                if(readingCopy && body.isBlank()){
+                    out.html("<small>"+pick("On-screen captions · unverified","ترجمة الشاشة · تحتاج مراجعة")+"</small>")
+                    para(studySpeech(s.transcript))
+                }
                 para(s.note)
                 if(s.transcript.isBlank())out.html("<small>"+pick("No saved speech","لا يوجد كلام محفوظ")+"</small>")
-                out.html("<details"+(if(body.isBlank() || notes.size<bySlide[s.id].orEmpty().size)" open" else "")+"><summary>"+pick("Saved source","النص المحفوظ")+"</summary>")
+                out.html("<details"+(if(!side && !readingCopy && (body.isBlank() || notes.size<bySlide[s.id].orEmpty().size))" open" else "")+"><summary>"+pick("Saved source","النص المحفوظ")+"</summary>")
                 para(s.transcript)
                 para(s.readableText())
                 out.html("</details>")

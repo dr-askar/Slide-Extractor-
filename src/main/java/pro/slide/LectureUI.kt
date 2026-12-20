@@ -104,18 +104,20 @@ import kotlinx.coroutines.*
             slides?.let{list->
                 val original=before.count{!it.hidden}
                 val removed=original-list.size
-                if(removed>0)Text(t("$original → ${list.size} · $removed repeats","من $original إلى ${list.size} شريحة · $removed تكرار"))
+                if(removed>0)Text(t("$original captures → ${list.size} groups","دمج $original لقطة في ${list.size} مجموعة"))
                 else Text(t("No new repeats detected","ما في تكرارات جديدة مؤكدة"))
-                val n=list.count{it.transcript.isBlank()}
-                Text(t("${list.size} slides · $n without speech","${list.size} شريحة · $n بلا تفريغ"))
-                if(n>0)Text(list.filter{it.transcript.isBlank()}.take(4).joinToString(" · "){stamp(it.time)})
+                val deck=list.filterNot{it.meetingInterval()}
+                val n=deck.count{it.transcript.isBlank()}
+                if(deck.size<list.size)Text(t("${list.size-deck.size} meeting intervals saved separately and excluded from AI","حُفظت ${list.size-deck.size} فترات اجتماع منفصلة دون إرسالها للذكاء الاصطناعي"))
+                Text(t("${deck.size} slides · $n without speech","${deck.size} شريحة · $n بلا تفريغ"))
+                if(n>0)Text(deck.filter{it.transcript.isBlank()}.take(4).joinToString(" · "){stamp(it.time)})
                 if(p.captions)Text(t("Visible captions can miss speech.","ترجمة الشاشة قد تفوّت بعض الكلام."))
             }
             Text(t("Local grouping keeps original images and speech. Save an offline HTML copy or apply in the app.","الدمج محلي ويحافظ على الصور والنص. احفظ ملف HTML أو طبّق الدمج داخل التطبيق."))
             if(BuildConfig.ASSISTED)Setting(t("Add ChatGPT explanation","إضافة شرح بالذكاء الاصطناعي · ChatGPT"),ai){ai=it}
             if(!ai && slides!=null && !failed && !saving){
                 if(before!=after)Button({applyLocal(false)},Modifier.fillMaxWidth()){Text(t("Apply grouping only","دمج التكرار داخل التطبيق"))}
-                if(before.any{it.reviewRepeat()})TextButton({applyLocal(true)}){Text(t("Undo previous grouping","تراجع عن الدمج السابق"))}
+                if(before.any{it.reviewRepeat() || it.meetingInterval()})TextButton({applyLocal(true)}){Text(t("Undo previous grouping","تراجع عن الدمج السابق"))}
             }
             if(ai){
                 if(loading)LinearProgressIndicator()

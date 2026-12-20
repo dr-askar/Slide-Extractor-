@@ -44,12 +44,12 @@ internal fun lectureBatches(items:List<NoteInput>):List<List<NoteInput>>{
     if(group.isNotEmpty())batches+=group
     return batches
 }
-internal fun lectureInputs(slides:List<Slide>):List<NoteInput>{
+internal fun lectureInputs(slides:List<Slide>,zoom:Boolean=false):List<NoteInput>{
     var id=0L
-    return slides.flatMap{s->
+    return slides.filterNot{it.meetingInterval()}.flatMap{s->
         if(s.currentDraft().isNotBlank() || s.approved)emptyList()
         else{
-            val speech=lectureClean(s.transcript)
+            val speech=lectureClean(if(zoom)studySpeech(s.transcript) else s.transcript)
             val ocr=lectureClean(s.readableText())
             val parts=lectureParts(speech.ifBlank{ocr})
             parts.mapIndexed{index,part->
@@ -59,4 +59,39 @@ internal fun lectureInputs(slides:List<Slide>):List<NoteInput>{
             }
         }
     }
+}
+
+// Only transform the reading copy. Preserve the exact captions under Saved source.
+internal fun studySpeech(text:String):String{
+    val clock=Regex("""^\[\d+:\d\d:\d\d]\s*""")
+    val menu=Regex("""(?i)(Lautschalten|Video start|Teilnehmer|Aufzeichnen|Verlassen|Share starten|Meeting-Gruppenchat)""")
+    val lead=Regex("""^(?:(?:Nf|Ld|SN|TS|ME|KS|NL|py|TN|VN|[A-Za-z]?ianmou[a-z]+|[٠-٩\d]{5,}©?|1066©?|[©®\\|])\s+){2,}""")
+    val result=ArrayList<String>()
+    for(raw in text.lineSequence()){
+        val line=raw.replace(clock,"").replace(Regex("""[\u200e\u200f]"""),"").trim()
+        if(line.isEmpty() || menu.findAll(line).take(2).count()>=2)continue
+        val clean=line.replace(lead,"").trim()
+        if(clean.isEmpty())continue
+        val current=clean.split(Regex("""\s+"""))
+        val previous=result.lastOrNull()?.split(' ').orEmpty()
+        if(current==previous)continue
+        val n=(minOf(previous.size,current.size,80) downTo 4).firstOrNull{k->
+            previous.takeLast(k)==current.take(k)
+        }?:0
+        if(n==current.size)continue
+        if(n>0)result[result.lastIndex]+=" "+current.drop(n).joinToString(" ")
+        else result+=current.joinToString(" ")
+    }
+    return result.joinToString("\n").ifBlank{text}
+}
+
+internal fun spreadLecture(items:List<NoteInput>):List<NoteInput>{
+    val next=HashMap<Long,Int>()
+    return items.map{item->
+        val index=next[item.raw.id]?:0
+        next[item.raw.id]=index+1
+        index to item
+    }.sortedWith(compareBy<Pair<Int,NoteInput>>{it.first}
+        .thenBy{if(it.second.speech.isNotBlank() && it.second.ocr.isNotBlank())0 else 1})
+        .map{it.second}
 }
