@@ -1,0 +1,108 @@
+package pro.slide
+
+import android.content.*
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Base64
+import android.util.Base64OutputStream
+import kotlinx.coroutines.CancellationException
+import java.io.*
+import java.security.MessageDigest
+
+internal fun lectureSlides(p:Project,all:List<Slide>):List<Slide>{
+    val slides=all.filterNot{it.hidden}.map{it.withRepeats(all)}
+    return if(p.lightZoom)zoomStudyGroups(slides) else slides
+}
+private fun digestBook(s:String)=MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).hex()
+internal fun bookId(slides:List<Slide>)=digestBook(slides.joinToString("|"){it.id.toString()+":"+it.sourceId()+":"+digestBook(it.currentDraft())})
+internal class LecturePlan(c:Context,p:Project,val slides:List<Slide>,model:String,lang:String){
+    val fingerprint=bookId(slides)
+    val items=lectureInputs(slides)
+    private val dir=File(c.folder(p.id),"lecture-cache")
+    val files=items.associate{it.key to File(dir,digestBook("v1|$model|$lang|"+it.raw.sourceId()+"|"+it.input)+".txt")}
+    val missing=lectureBatches(items.filterNot{files.getValue(it.key).length()>0})
+    fun store(item:NoteInput,text:String){
+        dir.mkdirs()
+        val tmp=File.createTempFile("part",".tmp",dir)
+        try{tmp.writeText(text);check(tmp.renameTo(files.getValue(item.key)))}finally{tmp.delete()}
+    }
+}
+private fun escapeHtml(s:String)=s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+private fun OutputStream.html(s:String){write(s.toByteArray())}
+
+internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,progress:(String)->Unit):String{
+    val lang=if(job.getStringExtra("lang")=="ar")"Arabic" else "English"
+    val model=job.getStringExtra("model").orEmpty()
+    val keyId=job.getStringExtra("account").orEmpty()
+    val cap=job.getIntExtra("cap",0).coerceAtLeast(0)
+    val plan=LecturePlan(this,p,lectureSlides(p,all),model,lang)
+    check(plan.fingerprint==job.getStringExtra("snapshot")){"Slides changed · راجع المحاضرة مجدداً"}
+    fun checkStop(){if(Processor.pause)throw CancellationException("Paused")}
+    val groups=plan.missing.take(cap)
+    var error=""
+    for((n,g) in groups.withIndex()){
+        checkStop()
+        progress("ChatGPT · ${n+1} / ${groups.size}")
+        try{
+            check(BuildConfig.ASSISTED && keyId.isNotBlank() && model.isNotBlank())
+            val key=currentKey(this,keyId)
+            checkStop()
+            val reply=planAnswer(key,model,lang,groupPrompt(g),true)
+            val notes=groupAnswers(g,reply)?:error("Invalid response")
+            g.zip(notes).forEach{(item,note)->plan.store(item,note)}
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){error=aiFailure(e);break}
+    }
+    val ar=lang=="Arabic"
+    fun pick(en:String,arabic:String)=if(ar)arabic else en
+    val tmp=File.createTempFile("book",".html",cacheDir)
+    val bySlide=plan.items.groupBy{it.raw.id}
+    val waiting=plan.files.values.count{it.length()==0L}
+    val gaps=plan.slides.count{it.transcript.isBlank()}
+    val title=escapeHtml(p.title)
+    try{
+        tmp.outputStream().buffered().use{out->
+            out.html("""<!doctype html><html dir="${pick("ltr","rtl")}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>$title</title>
+            <style>body{background:#edf4f4;color:#163547;font:18px/1.75 sans-serif;margin:auto;max-width:900px}article,header{background:white;margin:12px 0;padding:16px;border-radius:12px}h1,h2,summary,a{font-size:1.04em;color:#006658}p{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}img{width:100%;height:auto}small{color:#8e5017}details{padding:10px;background:#eff7f7;margin-top:8px}article:target{outline:2px solid teal}</style>
+            <header id="top"><h1>$title</h1>${plan.slides.size} ${pick("slides","شريحة")} · $gaps ${pick("without transcript","بلا تفريغ")}<br>""")
+            if(p.captions)out.html(pick("On-screen captions may have gaps.","ترجمة الشاشة قد تفوّت بعض الكلام.")+"<br>")
+            if(waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
+            if(error.isNotBlank())out.html(escapeHtml(error)+"<br>")
+            out.html("</header>")
+            plan.slides.forEachIndexed{i,s->
+                checkStop()
+                progress("HTML · ${i+1} / ${plan.slides.size}")
+                out.html("""<article id="s$i"><h2>${i+1} / ${plan.slides.size} · <bdi>${stamp(s.time)}</bdi></h2>""")
+                if(!p.audioOnly && !s.discussion && File(s.path).isFile){
+                    val image=rendered(s)
+                    try{
+                        out.html("""<img loading="lazy" alt="" src="data:image/jpeg;base64,""")
+                        Base64OutputStream(out,Base64.NO_WRAP or Base64.NO_CLOSE).use{check(image.compress(Bitmap.CompressFormat.JPEG,89,it))}
+                        out.html("\">")
+                    }finally{image.recycle()}
+                }
+                fun para(text:String){if(text.isNotBlank())out.html("<p dir=auto>"+escapeHtml(text)+"</p>")}
+                val notes=bySlide[s.id].orEmpty().mapNotNull{plan.files.getValue(it.key).takeIf{f->f.length()>0}?.readText()}
+                val saved=s.currentDraft()
+                val body=if(saved.isNotEmpty())saved else notes.joinToString("\n\n")
+                if(body.isNotEmpty()){
+                    if(!s.approved)out.html("<small>"+pick("AI draft · check against source","مسودة آلية · راجع الأصل")+"</small>")
+                    val flags=review(s,body,if(ar)"ar" else "en")
+                    if(flags.added.isNotEmpty() || flags.meaningCheck || flags.languageMismatch)
+                        out.html("<br><small>"+pick("Check numbers, wording and language","راجع الأرقام والمعنى واللغة")+"</small>")
+                    para(body)
+                }
+                para(s.note)
+                if(s.transcript.isBlank())out.html("<small>"+pick("No saved speech","لا يوجد كلام محفوظ")+"</small>")
+                out.html("<details"+(if(body.isBlank() || notes.size<bySlide[s.id].orEmpty().size)" open" else "")+"><summary>"+pick("Saved source","النص المحفوظ")+"</summary>")
+                para(s.transcript)
+                para(s.readableText())
+                out.html("</details><a href='#top'>↑</a></article>")
+            }
+            out.html("</html>")
+        }
+        checkStop()
+        requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{out->tmp.inputStream().use{it.copyTo(out)}}
+    }finally{tmp.delete()}
+    return if(error.isNotEmpty())error else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
+}

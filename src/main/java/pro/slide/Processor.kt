@@ -260,6 +260,21 @@ class Processor:Service(){
         try{
            check(i?.getIntExtra("audioMode",0) !in 1..2 || cloud!=null){"Groq · تعذّر فتح المفتاح"}
            if(i?.action=="export"){
+              if(i.getBooleanExtra("lectureBook",false)){
+                 try{
+                    var last=0L
+                    val result=lectureBook(p,db.forExport(id),i,requireNotNull(i.data)){label->
+                        val now=SystemClock.elapsedRealtime()
+                        if(now-last>650){exportLabel.value=label;nm.notify(23,notification(label));last=now}
+                    }
+                    withContext(Dispatchers.Main){message(result)}
+                 }catch(e:CancellationException){
+                    withContext(NonCancellable+Dispatchers.Main){message("Paused · تم حفظ الأجزاء المكتملة")}
+                 }catch(e:Exception){
+                    withContext(Dispatchers.Main){message("Check storage or retry · أعد المراجعة وتأكد من المساحة")}
+                 }finally{exportLabel.value=""}
+                 return@launch
+              }
               val format=Format.valueOf(requireNotNull(i.getStringExtra("format")))
               val dest=requireNotNull(i.data)
               val all=db.forExport(id)

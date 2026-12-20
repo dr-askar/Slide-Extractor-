@@ -420,6 +420,7 @@ private fun Home(language:()->Unit){
      if(p.screen && slides.isEmpty() && p.state=="No visible slides")
        Text(t("No stable slide. Check that sharing is allowed and try landscape.","لم تظهر شريحة ثابتة. تأكّد من سماح التطبيق بالمشاركة وجرّب الوضع الأفقي."))
      if(!reading && active==null && slides.any{!it.hidden}){
+        LectureButton(p)
         val readyDrafts=remember(slides){slides.filterNot{it.hidden || it.draft.isBlank()}
            .map{it.withRepeats(slides)}.filter{it.currentDraft().isNotBlank()}}
         val reviewed=readyDrafts.count{it.approved}
