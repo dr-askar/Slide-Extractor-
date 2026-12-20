@@ -23,7 +23,7 @@ class BackgroundTest {
     db.save(p)
     val activity=inst.startActivitySync(Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     try{
-       c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",p.id))
+       c.startForegroundService(Intent(c,Processor::class.java).putExtra("id",p.id).putExtra("autoHtml",true))
        inst.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
        val deadline=SystemClock.elapsedRealtime()+120000
        while(SystemClock.elapsedRealtime()<deadline){
@@ -34,6 +34,16 @@ class BackgroundTest {
        assertEquals("Complete",db.project(p.id)?.state)
        assertEquals(p.duration,db.project(p.id)?.pos)
        assertTrue(db.timeline(p.id).size>=2)
+       val prefs=c.getSharedPreferences("videoHtml",android.content.Context.MODE_PRIVATE)
+       val uri=Uri.parse(requireNotNull(prefs.getString("uri_"+p.id,null)){prefs.getString("status_"+p.id,"Missing HTML").orEmpty()})
+       try{
+           val html=c.contentResolver.openInputStream(uri)!!.bufferedReader().use{it.readText()}
+           assertTrue(html.contains("Background QA"))
+           assertTrue(html.contains("data:image/jpeg;base64,"))
+       }finally{
+           c.contentResolver.delete(uri,null,null)
+           prefs.edit().remove("uri_"+p.id).remove("status_"+p.id).apply()
+       }
        val rows=c.metricsFile(p.id).readLines()
        assertEquals(Metrics.header,rows.first())
        val scan=rows.first{it.startsWith("video,")}.split(",")

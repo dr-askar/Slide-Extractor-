@@ -26,7 +26,7 @@ import kotlinx.coroutines.*
             catch(e:Exception){c.message(if(ar)"تعذّر البدء" else "Could not start")}
         }
     }
-    Button({open=true},Modifier.fillMaxWidth()){Text(t("Reprocess lecture","إعادة معالجة المحاضرة"))}
+    Button({open=true},Modifier.fillMaxWidth()){Text(t("Reprocess & save HTML","إعادة معالجة المحاضرة وحفظ HTML"))}
     if(!open)return
     var slides by remember{mutableStateOf<List<Slide>?>(null)}
     var before by remember{mutableStateOf(emptyList<Slide>())}
@@ -152,4 +152,18 @@ import kotlinx.coroutines.*
     },enabled=!saving && !failed && pending==null && plan!=null && plan.slides.isNotEmpty() && (!ai || (!loading && model.isNotEmpty() && models.any{it.first==model} && account!=null))){
         Text(if(cap>0 && plan!=null && plan.items.size>plan.missing.sumOf{it.size})t("Resume & save","استكمال الشرح وحفظه")else if(cap>0)t("Agree, group & save","أوافق على الدمج والحفظ")else t("Group & save HTML","دمج وحفظ HTML"))
     }},dismissButton={TextButton({open=false},enabled=!saving){Text(t("Close","إغلاق"))}})
+}
+
+@Composable internal fun LastLectureFile(p:Project){
+    val c=LocalContext.current
+    val prefs=c.getSharedPreferences("videoHtml",Context.MODE_PRIVATE)
+    val raw=prefs.getString("uri_"+p.id,null)
+    val status=prefs.getString("status_"+p.id,null)
+    if(status!=null)Text(status,style=MaterialTheme.typography.bodySmall)
+    if(raw!=null)OutlinedButton({
+        try{
+            c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(raw),"text/html")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }catch(e:Exception){c.message("Downloads / SlideExtract · التنزيلات")}
+    },Modifier.fillMaxWidth()){Text(t("Open last HTML · Downloads / SlideExtract","فتح آخر ملف HTML · التنزيلات / SlideExtract"))}
 }

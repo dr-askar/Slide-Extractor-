@@ -102,7 +102,7 @@ import kotlinx.coroutines.*
         confirmButton={TextButton({welcome=false;prefs.edit().putBoolean("welcome",true).apply()}){Text(t("OK","حسناً"))}})
 }
 
-@Composable internal fun BatchButton(project:Project,before:Boolean,audio:AudioChoice=AudioChoice(),started:()->Unit){
+@Composable internal fun BatchButton(project:Project,before:Boolean,audio:AudioChoice=AudioChoice(),autoHtml:Boolean=false,started:()->Unit){
     var open by remember{mutableStateOf(false)}
     val label=if(before)t("Continue to study notes","متابعة إلى إعداد الملاحظات")
         else t("Study notes","صياغة الملاحظات")
@@ -121,7 +121,9 @@ import kotlinx.coroutines.*
     var pipeline by remember{mutableStateOf(true)}
     val canStream=before && project.voice!="off" && !project.live && !project.photos
     val smart=mode==3
-    var language by remember{mutableIntStateOf(if(before && ar)1 else 0)}
+    var language by remember{mutableIntStateOf(if(before && ar)1 else if(before && autoHtml)2 else 0)}
+    var budget by remember{mutableIntStateOf(0)}
+    val book=before && autoHtml && smart && language in 1..2
     var model by remember{mutableStateOf("")}
     var models by remember{mutableStateOf(emptyList<Pair<String,String>>())}
     var failure by remember{mutableStateOf(false)}
@@ -165,8 +167,13 @@ import kotlinx.coroutines.*
     LaunchedEffect(consent){scroll.scrollTo(0)}
     AlertDialog(onDismissRequest={open=false},title={Text(if(simple)t("Study notes","ملاحظات الدراسة") else if(consent)t("Confirm lecture","تأكيد المحاضرة") else label)},
        text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)){
+         if(book){
+            if(!consent)Options(t("ChatGPT requests","طلبات ChatGPT"),listOf("5","20",t("All","الكل")),budget){budget=it}
+            Text(t("After transcription · HTML in Downloads / SlideExtract","بعد التفريغ · ملف HTML في التنزيلات / SlideExtract"))
+            if(budget==2)Text(t("All missing parts, up to 6 extra retries. Uses your plan.","كل الأجزاء الناقصة مع ٦ محاولات إضافية كحد أقصى من حصتك."))
+         }
          if(simple){
-            Text(if(audio.mode!=0 && canStream)t("Groq transcribes the audio. ChatGPT receives the text.","يفرّغ Groq الصوت ويتلقى ChatGPT النص.") else if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
+            if(!book)Text(if(audio.mode!=0 && canStream)t("Groq transcribes the audio. ChatGPT receives the text.","يفرّغ Groq الصوت ويتلقى ChatGPT النص.") else if(canStream)t("The transcript stays on your device until each section is ready. ChatGPT writes notes as the lecture progresses.","يفرّغ جهازك الصوت ويصيغ ChatGPT ملاحظات كل مقطع فور اكتماله.") else t("ChatGPT writes notes from slide text.","يصيغ ChatGPT الملاحظات من نص الشرائح."))
             Options(t("Notes language","لغة الملاحظات"),langs,language){language=it}
             if(account?.plan==true){
                 Text("ChatGPT · "+account.name)
@@ -202,19 +209,21 @@ import kotlinx.coroutines.*
             Text(modes[mode]+" · "+langs[language])
             if(online)Text(account?.kind+" · "+account?.name+"\n"+model)
          }
-         if(simple){
+         if(book && simple){
+            Text(t("ChatGPT receives only authorised slide and transcript text in batches of up to 16 parts. Plan usage applies. The provider may retain the text.","أرسل فقط ما يحق لك مشاركته. يتلقى ChatGPT نص الشرائح والتفريغ فقط ضمن دفعات حتى ١٦ جزءاً. تُستهلك حصتك وقد يُحتفظ بالنص."))
+         }else if(simple){
             Text(t("Uses your ChatGPT plan. Only send content you may share. Slide text and transcripts for this lecture are sent in groups of up to four. Failed groups may use extra requests. The provider may retain text. ChatGPT receives no audio, video or images.","يُرسل نص الشرائح والتفريغ لهذه المحاضرة إلى ChatGPT ضمن مجموعات من أربع شرائح كحد أقصى. قد تُعاد الطلبات وتُستهلك حصة إضافية من اشتراكك. أرسل فقط ما يحق لك مشاركته. قد يُحتفظ بالنص. لا يتلقى ChatGPT الصور أو الصوت أو الفيديو."),style=MaterialTheme.typography.bodySmall)
          }else{
          if(smart){
             Text(t("ChatGPT plan for all pending notes. No Qwen or API fallback.","اشتراك ChatGPT لكل المسودات المطلوبة دون Qwen أو تحويل إلى API."))
             if(account?.plan!=true)Text(t("Connect and select ChatGPT.","اربط حساب ChatGPT واختره."))
-            if(!consent){
+            if(!consent && !book){
                 Setting(t("Group up to four slides","تجميع حتى أربع شرائح في الطلب"),grouped){grouped=it}
                 if(canStream)Setting(t("Write notes during transcription","بدء الصياغة أثناء التفريغ"),pipeline){pipeline=it}
             }
-            if(grouped)Text(t("Malformed groups retry as individual slides and can use extra quota.",
+            if(grouped && !book)Text(t("Malformed groups retry as individual slides and can use extra quota.",
               "إذا تعذّر مطابقة الرد، تُعاد المجموعة كطلبات فردية وقد تُستهلك حصة إضافية."))
-            if(canStream && pipeline)Text(t("Only finished intervals are sent while Whisper continues.",
+            if(canStream && pipeline && !book)Text(t("Only finished intervals are sent while Whisper continues.",
               "تُرسل نصوص المقاطع المكتملة أثناء متابعة التفريغ محلياً."))
             if(before && project.voice!="off"){
                 if(audio.mode!=0)Text("Groq · Whisper Large V3 Turbo") else if(!consent && c.qualitySpeech())Row{
@@ -251,17 +260,18 @@ import kotlinx.coroutines.*
        confirmButton={Button(onClick={
            if(!consent && !simple)consent=true
            else{
-              val intent=Intent(c,Processor::class.java).setAction(if(before)"extractBatch" else "batch")
+              val intent=Intent(c,Processor::class.java).setAction(if(book)"videoBook" else if(before)"extractBatch" else "batch")
                 .putExtra("id",project.id).putExtra("batch",listOf("local","remote","hybrid","smart")[mode])
                 .putExtra("overlapSpeech",smart && canStream && pipeline)
                 .putExtra("grouped",smart && grouped)
                 .putExtra("fastSpeech",smart && before && fast)
                 .putExtra("noteScope",NoteScope.entries[target].name)
                 .putExtra("lang",listOf("source","ar","en","de")[language])
+              intent.putExtra("autoHtml",before && autoHtml).putExtra("cap",listOf(5,20,Int.MAX_VALUE)[budget]).putExtra("allParts",budget==2)
               if(online)intent.putExtra("account",selected).putExtra("model",model)
               try{c.startForegroundService(audio.attach(intent));open=false;started()}
               catch(e:Exception){c.message(if(ar)"تعذّر بدء المهمة" else "Could not start")}
            }
-       },enabled=valid){Text(if(!consent && !simple)t("Review","مراجعة")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
+       },enabled=valid){Text(if(!consent && !simple)t("Review","مراجعة")else if(book)t("Agree & create HTML","أوافق وأبدأ إنشاء HTML")else if(online)t("Agree and start","أوافق وأبدأ") else t("Start","ابدأ"))}},
        dismissButton={TextButton({if(consent)consent=false else open=false}){Text(t("Back","رجوع"))}})
 }

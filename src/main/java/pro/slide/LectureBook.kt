@@ -39,7 +39,8 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
     val rows=if(p.audioOnly)all else reviewRows(all,p.screen && p.captions){Processor.pause}
     val cards=reviewCards(rows)
     val plan=LecturePlan(this,p,cards,model,lang)
-    check(plan.fingerprint==job.getStringExtra("snapshot")){"Slides changed · راجع المحاضرة مجدداً"}
+    if(job.getBooleanExtra("fromVideo",false))check(cards.isNotEmpty()){"No visible slides"}
+    else check(plan.fingerprint==job.getStringExtra("snapshot")){"Slides changed · راجع المحاضرة مجدداً"}
     fun checkStop(){if(Processor.pause)throw CancellationException("Paused")}
     val groups=plan.missing.take(cap)
     var error=""
@@ -95,7 +96,7 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
                 out.html("${available.size} / ${plan.items.size} "+pick("parts explained","جزء تم شرحه")+" · $calls "+pick("requests","طلب")+"<br>")
                 if(waiting>0)out.html(pick("Resume with the same model and language in Reprocess lecture.","للاستكمال افتح إعادة معالجة المحاضرة واختر نفس النموذج واللغة.")+"<br>")
             }
-            if(waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
+            if(model.isNotEmpty() && waiting>0)out.html("$waiting "+pick("parts without AI notes","جزء بلا صياغة آلية")+"<br>")
             if(error.isNotBlank())out.html(escapeHtml(error)+"<br>")
             out.html("</header>")
             (deck+breaks).forEachIndexed{i,s->
@@ -159,5 +160,34 @@ internal fun Context.lectureBook(p:Project,all:List<Slide>,job:Intent,dest:Uri,p
         requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{out->tmp.inputStream().use{it.copyTo(out)}}
     }finally{tmp.delete()}
     if(job.getBooleanExtra("applyReview",false) && rows!=all)Library.of(this).applyReview(p.id,all,rows)
-    return if(error.isNotEmpty())"$error · $waiting" else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
+    return if(model.isEmpty())"✓ HTML" else if(error.isNotEmpty())"$error · $waiting" else "✓ HTML · "+pick("Pending","متبقّي")+" $waiting"
+}
+
+internal fun Context.videoHtml(p:Project,slides:List<Slide>,input:Intent,progress:(String)->Unit):Pair<Uri,String>{
+    val job=Intent().putExtra("fromVideo",true).putExtra("lang",input.getStringExtra("lang"))
+    if(input.action=="videoBook"){
+        val cap=input.getIntExtra("cap",0)
+        require(cap==5 || cap==20 || cap==Int.MAX_VALUE)
+        job.putExtra("model",input.getStringExtra("model"))
+           .putExtra("account",input.getStringExtra("account"))
+           .putExtra("cap",cap).putExtra("allParts",cap==Int.MAX_VALUE)
+    }
+    val title=p.title.substringBeforeLast('.').map{if(it.isLetterOrDigit() || it in " -_")it else '_'}.joinToString("").take(48).ifBlank{"Lecture"}
+    val values=ContentValues().apply{
+        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"$title-${System.currentTimeMillis()}.html")
+        put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"text/html")
+        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS+"/SlideExtract")
+        put(android.provider.MediaStore.MediaColumns.IS_PENDING,1)
+    }
+    val dest=requireNotNull(contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values))
+    try{
+        val result=lectureBook(p,slides,job,dest,progress)
+        if(Processor.pause)throw CancellationException("Paused")
+        val publish=ContentValues().apply{put(android.provider.MediaStore.MediaColumns.IS_PENDING,0)}
+        check(contentResolver.update(dest,publish,null,null)==1)
+        return dest to result
+    }catch(e:Exception){
+        runCatching{contentResolver.delete(dest,null,null)}
+        throw e
+    }
 }

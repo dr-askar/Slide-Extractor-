@@ -254,6 +254,8 @@ private fun Home(language:()->Unit){
  var advanced by rememberSaveable{mutableStateOf(false)}
  var moreTools by rememberSaveable{mutableStateOf(false)}
  var audioChoice by rememberAudioChoice()
+ val interfaceArabic=LocalArabic.current
+ var autoHtml by rememberSaveable(p.id){mutableStateOf(!p.live && !p.photos)}
  var notes by rememberSaveable{mutableStateOf(false)}
  var lastVoice by rememberSaveable{mutableStateOf(p.voice.takeUnless{it=="off"}?:"auto")}
  var confirm by remember{mutableStateOf(false)}
@@ -304,7 +306,7 @@ private fun Home(language:()->Unit){
  fun update(pr:Project){scope.launch(Dispatchers.IO){db.save(pr)}}
  fun start(){
     if(Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-    c.startForegroundService((if(p.voice!="off")audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",p.id)))
+    c.startForegroundService((if(p.voice!="off")audioChoice else AudioChoice()).attach(Intent(c,Processor::class.java).putExtra("id",p.id).putExtra("autoHtml",setup && autoHtml && !notes).putExtra("lang",if(interfaceArabic)"ar" else "en")))
     setup=false
  }
  var resumeMode by remember(p.id){mutableIntStateOf(0)}
@@ -348,7 +350,10 @@ private fun Home(language:()->Unit){
          Button({c.startForegroundService(Intent(c,Processor::class.java).setAction("read").putExtra("id",p.id))},Modifier.fillMaxWidth()){
              Text(t("Reprocess · finish reading slides","إعادة المعالجة · إكمال قراءة الشرائح"))
          }
-      }else LectureButton(p)
+      }else {
+          LastLectureFile(p)
+          LectureButton(p)
+      }
    }
    if(!setup && moreTools && active==null && busy.isEmpty())Diagnostics(p)
    if(running) {
@@ -376,6 +381,7 @@ private fun Home(language:()->Unit){
        if(BuildConfig.ASSISTED)OutputChoice(t("Study notes","ملاحظات للدراسة"),
           if(p.audioOnly)t("Transcript and a draft for each section","تفريغ مع مسودة لكل مقطع")
           else t("Slides, transcript and notes for each slide","الشرائح والتفريغ وصياغة شرح لكل شريحة"),notes){selectOutput(true,true)}
+       if(!p.live && !p.photos)Setting(t("Save HTML to Downloads / SlideExtract","حفظ HTML في التنزيلات / SlideExtract"),autoHtml){autoHtml=it}
        if(speech){
           val codes=listOf("auto","ar","en","de","fr","es","tr")
           Options(t("Spoken language","لغة المحاضر"),listOf(t("Auto","تلقائي"),"العربية","English","Deutsch","Français","Español","Türkçe"),
@@ -410,7 +416,7 @@ private fun Home(language:()->Unit){
        }
      }
      if(active!=null)Text(t("Wait for the current task to finish","انتظر انتهاء المهمة الحالية"))
-     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true,if(speech)audioChoice else AudioChoice()){setup=false}
+     if(notes && BuildConfig.ASSISTED && active==null)BatchButton(p,true,if(speech)audioChoice else AudioChoice(),autoHtml){setup=false}
      else Button({start()},Modifier.fillMaxWidth().padding(vertical=6.dp),enabled=active==null){
         Text(when{
            p.audioOnly && !speech->t("Prepare for captions","تحضير لاستيراد النص الموقّت")

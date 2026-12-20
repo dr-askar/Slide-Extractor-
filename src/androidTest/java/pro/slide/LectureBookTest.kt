@@ -38,6 +38,15 @@ class LectureBookTest {
             assertEquals(1,LecturePlan(c,p,listOf(s.copy(text="Other")),"test","Arabic").missing.size)
             c.lectureBook(p,slides,job.putExtra("model","test"),Uri.fromFile(out)){}
             assertTrue(out.readText().contains("شرح محفوظ"))
+            val automatic=Intent("videoBook").putExtra("model","test").putExtra("lang","ar").putExtra("cap",Int.MAX_VALUE)
+            val (uri,status)=c.videoHtml(p,slides,automatic){}
+            try{
+                assertTrue(status.contains("HTML"))
+                assertEquals("text/html",c.contentResolver.getType(uri))
+                val saved=c.contentResolver.openInputStream(uri)!!.bufferedReader().use{it.readText()}
+                assertTrue(saved.contains("شرح محفوظ"))
+                assertTrue(saved.contains("data:image/jpeg;base64,"))
+            }finally{c.contentResolver.delete(uri,null,null)}
             assertArrayEquals(original,img.readBytes())
         }finally{folder.deleteRecursively()}
     }

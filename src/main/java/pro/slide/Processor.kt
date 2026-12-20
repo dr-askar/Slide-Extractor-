@@ -352,6 +352,7 @@ class Processor:Service(){
            if(autoAudio && !recorded && recording(ready).length()<8000){
                db.save(ready.copy(state="No audio · لم يصل صوت، اربط تسجيلاً"))
            }
+           var streamed=false
            if(!pause && ready.voice!="off" && (recorded || i?.action=="speech" || !ready.live && ready.pos>=ready.duration)){
               var label="Complete"
               val large=qualitySpeech() && !fastPlanSpeech(i?.getStringExtra("batch"),i?.getBooleanExtra("fastSpeech",false)==true)
@@ -384,12 +385,35 @@ class Processor:Service(){
                       else->"Complete"
                   }))
               }
-              if(pipeline)return@launch
+              streamed=pipeline
            }
-           if(i?.action=="extractBatch" && !pause){
+           if(!streamed && i?.action=="extractBatch" && !pause){
               val complete=db.project(id)?:return@launch
-              if(complete.pos>=complete.duration && complete.state in setOf("Complete","No speech detected"))
+              if(complete.pos>=complete.duration && complete.state!="Audio paused" && (complete.state in setOf("Complete","No speech detected") || cloud!=null))
                   batch(complete,db,i){nm.notify(23,notification(it))}
+           }
+           if(!pause && i?.getBooleanExtra("autoHtml",false)==true && !ready.live && !ready.photos){
+              val done=db.project(id)?:return@launch
+              if(done.pos<done.duration || done.state=="Audio paused")return@launch
+              val prefs=getSharedPreferences("videoHtml",Context.MODE_PRIVATE)
+              exporting.value=true
+              exportLabel.value="HTML…"
+              try{
+                  var last=0L
+                  val (uri,status)=Metrics.stage(this@Processor,id,"lecture-book",{pause}){
+                      if(i.action=="videoBook")Metrics.smartSettings(true,i.getStringExtra("lang")?:"source",done.duration)
+                      videoHtml(done,db.forExport(id),i){label->
+                          val now=SystemClock.elapsedRealtime()
+                          if(now-last>650){exportLabel.value=label;nm.notify(23,notification(label));last=now}
+                      }
+                  }
+                  prefs.edit().putString("uri_"+id,uri.toString()).putString("status_"+id,status).apply()
+                  withContext(Dispatchers.Main){message("HTML · Downloads / SlideExtract")}
+              }catch(e:CancellationException){
+                  prefs.edit().putString("status_"+id,"HTML paused · توقف الحفظ").apply()
+              }catch(e:Exception){
+                  prefs.edit().putString("status_"+id,"HTML failed · تعذّر الحفظ، تحقق من المساحة وأعد المعالجة").apply()
+              }finally{exportLabel.value=""}
            }
         } catch(e:Exception){
            db.project(id)?.let{db.save(it.copy(state="Stopped · "+(e.message?:e.javaClass.simpleName).take(100)))}
